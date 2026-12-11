@@ -114,3 +114,22 @@ def test_mcp_project_labor_lists_all_milestones_and_responsibility(db,monkeypatc
     assert first['id']==str(p.milestones[0].id) and first['name']=='Implementation'
     assert first['status']=='Not Started' and first['owner_name']=='Gabriel' and first['owner_role']=='engineer'
     assert 'cost_rate' not in str(result)
+
+
+def test_project_dates_use_entered_start_and_recorded_completion_not_targets(db):
+    from datetime import datetime
+    from models import ProjectActivity
+    from labor_tracking import project_date_evidence
+    s,p=db;p.start_date=date(2026,11,1);p.target_date=date(2026,12,31);p.stage='Complete';s.commit()
+    assert project_date_evidence(s,p)['end_date'] is None
+    entry=ProjectActivity(project_id=p.id,actor_name='Synthetic',action='project_updated',field_name='stage',old_value='Implementation',new_value='Complete',description='Synthetic completion',created_at=datetime(2026,12,2,2))
+    s.add(entry);s.commit()
+    dates=project_date_evidence(s,p)
+    assert dates['start_date']=='2026-11-01' and dates['end_date']=='2026-12-01'
+    assert 'America/New_York' in dates['end_date_source']
+    p.stage='Implementation';s.commit()
+    assert project_date_evidence(s,p)['end_date'] is None
+    p.stage='Complete';s.add(ProjectActivity(project_id=p.id,actor_name='Synthetic',action='project_updated',field_name='stage',old_value='Testing',new_value='Complete',description='Synthetic recompletion',created_at=datetime(2026,12,6,15)));s.commit()
+    assert project_date_evidence(s,p)['end_date']=='2026-12-06'
+    p.start_date=date(2026,12,10);s.commit()
+    assert project_date_evidence(s,p)['end_date'] is None

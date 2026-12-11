@@ -1,5 +1,5 @@
 """Actual milestone effort. No compensation rates are stored in Command Center."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -69,11 +69,29 @@ def record_completion(db,item,effort,actor):
     db.flush()
 
 
+def project_date_evidence(db,project):
+    from models import ProjectActivity
+    completion=None
+    if project.stage=='Complete':
+        completion=db.scalars(select(ProjectActivity).where(ProjectActivity.project_id==project.id,ProjectActivity.field_name=='stage',ProjectActivity.new_value=='Complete').order_by(ProjectActivity.created_at.desc(),ProjectActivity.id.desc())).first()
+    finished=None
+    if completion:
+        stamp=completion.created_at
+        # ProjectActivity timestamps are written using datetime.utcnow().
+        if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)
+        candidate=stamp.astimezone(ZoneInfo('America/New_York')).date()
+        if candidate<=datetime.now(ZoneInfo('America/New_York')).date() and (not project.start_date or candidate>=project.start_date):finished=candidate.isoformat()
+    return {'start_date':project.start_date.isoformat() if project.start_date else None,'end_date':finished,
+        'start_date_source':'Command Center project start; review against actual work' if project.start_date else '',
+        'end_date_source':'Latest recorded move to Complete (America/New_York)' if finished else '',
+        'date_notice':'Project start is the entered Command Center date. Finish uses the latest recorded Complete stage change only while the project remains Complete. Target dates and last-modified dates are not used; missing historical completion evidence stays blank.'}
+
+
 def export_labor(db,project):
     rows=db.scalars(select(ProjectLabor).where(ProjectLabor.project_id==project.id).order_by(ProjectLabor.id)).all()
     covered={r.milestone_id for r in rows}
     return {'project_id':project.id,'customer_id':project.customer_id,'customer_name':project.customer,'project_name':project.project_name,'quote_reference':project.quote_id,'stage':project.stage,'start_date':project.start_date.isoformat() if project.start_date else None,
-        'budget_hours':str(project.budget_hours) if project.budget_hours is not None else None,
+        **project_date_evidence(db,project),'budget_hours':str(project.budget_hours) if project.budget_hours is not None else None,
         'completed_without_time':[{'id':m.id,'name':m.name} for m in project.milestones if m.status=='Complete' and str(m.id) not in covered],
         'milestone_count':len(project.milestones),'labor':[{'source_entry_id':str(r.id),'employee':r.employee,'role':r.role,'date':r.work_date.isoformat(),'hours':str(r.hours),'note':r.note,'milestone_id':r.milestone_id,'recorded_by':r.recorded_by,'recorded_at':r.recorded_at.isoformat()} for r in rows],
         'notice':'Actual effort captured at milestone completion. Historical or externally completed milestones may lack time. Reopened milestone effort remains incurred; later completions must record additional effort only. No compensation data is included.'}

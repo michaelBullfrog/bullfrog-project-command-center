@@ -4378,7 +4378,7 @@ def home(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1, "profitability_inventory_version": 1, "profitability_milestone_version": 1}
+    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1, "profitability_inventory_version": 1, "profitability_milestone_version": 1, "profitability_dates_version": 1}
 
 
 @app.post("/api/webhooks/revio-billing/{token}")
