@@ -4378,7 +4378,7 @@ def home(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1, "profitability_inventory_version": 1}
+    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1, "profitability_inventory_version": 1, "profitability_milestone_version": 1}
 
 
 @app.post("/api/webhooks/revio-billing/{token}")
@@ -5725,7 +5725,9 @@ def mcp_project_labor(project_id: int, request: Request, db: Session = Depends(g
     require_mcp_service_token(request)
     project=db.scalar(project_query().where(Project.id==project_id))
     if not project:raise HTTPException(404,"Project not found")
-    return {"ok":True,**export_labor(db,project)}
+    detail=project_detail_output(project,db)
+    milestones=[{'id':str(m.id),'name':m.name,'phase':m.phase_name,'status':m.status,'owner_name':m.owner_name,'owner_role':m.owner_role} for m in detail.milestones]
+    return {"ok":True,**export_labor(db,project),'milestones':milestones}
 
 
 @app.get("/api/mcp/profitability/projects")

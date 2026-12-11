@@ -102,3 +102,15 @@ def test_project_inventory_endpoint_requires_existing_service_token(db,monkeypat
     assert error.value.status_code==401
     request=Request({'type':'http','method':'GET','path':'/','headers':[(b'authorization',b'Bearer synthetic-service-token')]})
     assert main.mcp_profitability_project_inventory(request,offset=0,limit=100,db=s)['projects'][0]['project_id']==p.id
+
+
+def test_mcp_project_labor_lists_all_milestones_and_responsibility(db,monkeypatch):
+    s,p=db;p.engineer='Gabriel';p.technical_manager='Chad';s.commit()
+    monkeypatch.setenv('BULLFROG_MCP_SERVICE_TOKEN','synthetic-service-token')
+    request=Request({'type':'http','method':'GET','path':'/','headers':[(b'authorization',b'Bearer synthetic-service-token')]})
+    result=main.mcp_project_labor(p.id,request,db=s)
+    assert len(result['milestones'])==2 and result['labor']==[]
+    first=result['milestones'][0]
+    assert first['id']==str(p.milestones[0].id) and first['name']=='Implementation'
+    assert first['status']=='Not Started' and first['owner_name']=='Gabriel' and first['owner_role']=='engineer'
+    assert 'cost_rate' not in str(result)
