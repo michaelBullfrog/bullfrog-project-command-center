@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from database import Base, SessionLocal, engine, get_db
 from models import AutomationEvent, CustomProjectTemplate, CustomerContact, HardwareOrderWorkflow, IntegrationSyncState, IntakeEmail, IntakeAttachment, Milestone, NoteAttachment, OrderFolderNotification, Project, ProjectActivity, ProjectNote, ProjectWorkItem, PsaTicketWorkflow, QuoteApprovalState, QuoteHandoffNotice
+from labor_tracking import ProjectLabor, record_completion, export_labor
 from schemas import (
     ContactCreate, ContactOut, ContactUpdate, IntakeConvert, IntakeEmailCreate, IntakeEmailOut,
     MilestoneCreate, MilestoneOut, MilestoneUpdate, NoteOut, ProjectCreate, ProjectOut, ProjectUpdate,
@@ -4377,7 +4378,7 @@ def home(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1}
+    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1}
 
 
 @app.post("/api/webhooks/revio-billing/{token}")
@@ -5393,6 +5394,8 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
 
 @app.post("/api/projects/{project_id}/milestones", response_model=MilestoneOut, status_code=201)
 def add_milestone(project_id: int, payload: MilestoneCreate, request: Request, db: Session = Depends(get_db)):
+    if payload.status == "Complete":
+        raise HTTPException(422, "Create the milestone first, then complete it with actual labor.")
     if not db.get(Project, project_id):
         raise HTTPException(404, "Project not found")
     item = Milestone(project_id=project_id, **payload.model_dump())
@@ -5474,11 +5477,16 @@ async def update_milestone(
     milestone_id: int, payload: MilestoneUpdate, request: Request,
     background_tasks: BackgroundTasks, db: Session = Depends(get_db),
 ):
-    item = db.get(Milestone, milestone_id)
+    item = db.scalar(select(Milestone).where(Milestone.id == milestone_id).with_for_update())
     if not item:
         raise HTTPException(404, "Milestone not found")
     old_status = item.status
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    if payload.status == "Complete" and old_status != "Complete":
+        try:
+            record_completion(db, item, payload.actual_labor, current_actor(request)[1] or current_actor(request)[0])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+    for key, value in payload.model_dump(exclude_unset=True, exclude={"actual_labor"}).items():
         setattr(item, key, value)
     item.completed_date = date.today() if item.status == "Complete" else None
     if old_status != item.status:
@@ -5709,3 +5717,12 @@ def download_attachment(attachment_id: int, db: Session = Depends(get_db)):
 # Existing service authentication is checked independently on every intake route.
 from sales_intake import install_routes as install_sales_intake_routes
 install_sales_intake_routes(app, require_mcp_service_token, lookup_revio_customer, options, get_db)
+
+
+
+@app.get("/api/mcp/profitability/projects/{project_id}")
+def mcp_project_labor(project_id: int, request: Request, db: Session = Depends(get_db)):
+    require_mcp_service_token(request)
+    project=db.scalar(project_query().where(Project.id==project_id))
+    if not project:raise HTTPException(404,"Project not found")
+    return {"ok":True,**export_labor(db,project)}

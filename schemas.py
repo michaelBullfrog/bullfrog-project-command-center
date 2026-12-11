@@ -9,7 +9,10 @@ class MilestoneCreate(BaseModel):
     end_date: date | None = None
     due_date: date | None = None
 
+from labor_tracking import CompletionEffort
+
 class MilestoneUpdate(BaseModel):
+    actual_labor: CompletionEffort | None = None
     name: str | None = None
     status: str | None = None
     start_date: date | None = None
@@ -225,3 +228,4 @@ class IntakeEmailOut(IntakeEmailCreate):
 
 class IntakeConvert(BaseModel):
     project: ProjectCreate
+

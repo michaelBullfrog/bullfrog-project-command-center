@@ -1,0 +1,79 @@
+"""Actual milestone effort. No compensation rates are stored in Command Center."""
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint, select
+from sqlalchemy.orm import Mapped, mapped_column
+from database import Base
+
+ROLES={'Gabriel':'engineer','Zach':'engineer','Michael':'engineer','Chad':'csm','Ryan':'csm','Jack':'sales','Matt':'sales'}
+
+class EffortLine(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    employee:Literal['Gabriel','Zach','Michael','Chad','Ryan','Jack','Matt']
+    work_date:date
+    hours:Decimal=Field(gt=0,le=24,max_digits=6,decimal_places=2)
+    note:str=Field(default='',max_length=500)
+    @model_validator(mode='after')
+    def actual_date(self):
+        if self.work_date>datetime.now(ZoneInfo('America/New_York')).date():raise ValueError('Work date cannot be in the future.')
+        return self
+
+class CompletionEffort(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    submission_id:UUID
+    entries:list[EffortLine]=Field(default_factory=list,max_length=30)
+    no_additional_labor_reason:str=Field(default='',max_length=500)
+    @model_validator(mode='after')
+    def required_effort(self):
+        if bool(self.entries)==bool(self.no_additional_labor_reason.strip()):raise ValueError('Enter actual effort or explain why no additional labor is being recorded, not both.')
+        if not self.entries and len(self.no_additional_labor_reason.strip())<5:raise ValueError('Explain why no additional labor is recorded.')
+        daily={}
+        for row in self.entries:
+            key=(row.employee,row.work_date);daily[key]=daily.get(key,Decimal(0))+row.hours
+            if daily[key]>24:raise ValueError('An employee cannot record over 24 hours per day.')
+        return self
+
+class ProjectLabor(Base):
+    __tablename__='project_actual_labor'
+    __table_args__=(UniqueConstraint('submission_id','line_index',name='uq_project_labor_submission_line'),)
+    id:Mapped[int]=mapped_column(primary_key=True)
+    # Retain the effort audit even if a project or milestone is later deleted.
+    project_id:Mapped[int]=mapped_column(index=True)
+    milestone_id:Mapped[int]=mapped_column(String(30))
+    submission_id:Mapped[str]=mapped_column(String(40),index=True)
+    line_index:Mapped[int]=mapped_column()
+    employee:Mapped[str]=mapped_column(String(100))
+    role:Mapped[str]=mapped_column(String(30))
+    work_date:Mapped[date]=mapped_column(Date)
+    hours:Mapped[Decimal]=mapped_column(Numeric(8,2))
+    note:Mapped[str]=mapped_column(Text)
+    recorded_by:Mapped[str]=mapped_column(String(254))
+    recorded_at:Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
+
+
+def record_completion(db,item,effort,actor):
+    if effort is None:raise ValueError('Record actual labor before completing this milestone.')
+    sid=str(effort.submission_id)
+    existing=db.scalars(select(ProjectLabor).where(ProjectLabor.submission_id==sid)).all()
+    if existing:raise ValueError('This labor submission was already used. Reload the project before trying again.')
+    rows=effort.entries or [None]
+    for index,row in enumerate(rows):
+        db.add(ProjectLabor(project_id=item.project_id,milestone_id=str(item.id),submission_id=sid,line_index=index,
+            employee=row.employee if row else 'No additional labor',role=ROLES[row.employee] if row else 'none',
+            work_date=row.work_date if row else datetime.now(ZoneInfo('America/New_York')).date(),hours=row.hours if row else Decimal(0),
+            note=row.note if row else effort.no_additional_labor_reason.strip(),recorded_by=actor))
+    db.flush()
+
+
+def export_labor(db,project):
+    rows=db.scalars(select(ProjectLabor).where(ProjectLabor.project_id==project.id).order_by(ProjectLabor.id)).all()
+    covered={r.milestone_id for r in rows}
+    return {'project_id':project.id,'customer_id':project.customer_id,'customer_name':project.customer,'project_name':project.project_name,'quote_reference':project.quote_id,'stage':project.stage,'start_date':project.start_date.isoformat() if project.start_date else None,
+        'budget_hours':str(project.budget_hours) if project.budget_hours is not None else None,
+        'completed_without_time':[{'id':m.id,'name':m.name} for m in project.milestones if m.status=='Complete' and str(m.id) not in covered],
+        'milestone_count':len(project.milestones),'labor':[{'source_entry_id':str(r.id),'employee':r.employee,'role':r.role,'date':r.work_date.isoformat(),'hours':str(r.hours),'note':r.note,'milestone_id':r.milestone_id,'recorded_by':r.recorded_by,'recorded_at':r.recorded_at.isoformat()} for r in rows],
+        'notice':'Actual effort captured at milestone completion. Historical or externally completed milestones may lack time. Reopened milestone effort remains incurred; later completions must record additional effort only. No compensation data is included.'}
