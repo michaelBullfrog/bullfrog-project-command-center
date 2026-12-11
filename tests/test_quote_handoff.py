@@ -58,7 +58,7 @@ async def test_new_approved_quote_after_baseline_but_historical_pages_do_not_sen
     send=AsyncMock();await dispatch_pending(factory,send)
     assert send.await_count==1 and '2001' in send.await_args.args[1]
 
-@pytest.mark.parametrize('owner,expected',[('Jack Harris','jack@bullfrog.net'),('Matthew Petrusha','matthew@bullfrog.net'),('Matt','matthew@bullfrog.net'),('Jamie Jackson',None),('Jack Someone Else',None),('',None)])
+@pytest.mark.parametrize('owner,expected',[('Jack Harris','jack@bullfrog.net'),('Matthew Petrusha','matthew@bullfrog.net'),('Matt','matthew@bullfrog.net'),('Ryan Harris','ryan.harris@bullfrog.net'),('Ryan',None),('Jamie Jackson',None),('Jack Someone Else',None),('',None)])
 def test_recipient_mapping_is_exact(owner,expected):
     r=record(owner=owner)
     if not owner:r['sales_owner']=None
@@ -208,3 +208,4 @@ async def test_assignment_removal_during_enrichment_does_not_restore_old_recipie
     send=AsyncMock();await dispatch_pending(factory,send)
     send.assert_not_awaited()
     with factory() as db:assert db.get(QuoteHandoffNotice,'2000').status=='Blocked'
+

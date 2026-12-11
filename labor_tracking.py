@@ -9,11 +9,11 @@ from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, Text, Unique
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
 
-ROLES={'Gabriel':'engineer','Zach':'engineer','Michael':'engineer','Chad':'csm','Ryan':'csm','Jack':'sales','Matt':'sales'}
+ROLES={'Gabriel':'engineer','Zach':'engineer','Michael':'engineer','Chad':'csm','Ryan':'csm','Jack':'sales','Matt':'sales','Ryan Harris':'sales'}
 
 class EffortLine(BaseModel):
     model_config=ConfigDict(extra='forbid')
-    employee:Literal['Gabriel','Zach','Michael','Chad','Ryan','Jack','Matt']
+    employee:Literal['Gabriel','Zach','Michael','Chad','Ryan','Jack','Matt','Ryan Harris']
     work_date:date
     hours:Decimal=Field(gt=0,le=24,max_digits=6,decimal_places=2)
     note:str=Field(default='',max_length=500)

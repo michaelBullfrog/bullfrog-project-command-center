@@ -152,3 +152,11 @@ async def test_selected_project_work_reference_saved_and_foreign_reference_rejec
         await main.update_milestone(p.milestones[1].id,MilestoneUpdate(status='Complete',actual_labor=payload),req(),BackgroundTasks(),s)
     assert error.value.status_code==422
     assert len(s.scalars(select(ProjectLabor)).all())==1
+
+
+def test_sales_ryan_harris_is_distinct_from_csm_ryan():
+    from labor_tracking import ROLES
+    assert 'Ryan Harris' in main.SALES_OWNERS and 'Ryan Harris' not in main.CUSTOMER_SUCCESS_MANAGERS
+    assert ROLES['Ryan Harris']=='sales' and ROLES['Ryan']=='csm'
+    payload=CompletionEffort.model_validate(effort(entries=[{'employee':'Ryan Harris','work_date':'2026-12-01','hours':'1'}]))
+    assert payload.entries[0].employee=='Ryan Harris'

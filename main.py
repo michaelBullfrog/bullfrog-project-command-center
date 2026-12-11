@@ -36,7 +36,7 @@ RISKS = ["Green", "Yellow", "Red"]
 PRIORITIES = ["Normal", "High", "Critical"]
 PROJECT_TYPES = ["Webex Calling", "Webex Calling + E-Fax", "Webex Contact Center", "Meraki", "Network", "Other"]
 ENGINEERS = ["Gabriel", "Zach", "Michael"]
-SALES_OWNERS = ["Jack", "Matt"]
+SALES_OWNERS = ["Jack", "Matt", "Ryan Harris"]
 CUSTOMER_SUCCESS_MANAGERS = ["Chad", "Ryan"]
 NEXT_ACTION_OWNERS = ENGINEERS + SALES_OWNERS + CUSTOMER_SUCCESS_MANAGERS
 PSA_USERS = {
@@ -1203,6 +1203,8 @@ def normalize_revio_quote(item: dict) -> dict | None:
             sales_owner = "Jack"
         elif "matt" in normalized_owner:
             sales_owner = "Matt"
+        elif normalized_owner == normalize_customer_name("Ryan Harris"):
+            sales_owner = "Ryan Harris"
     from quote_assignees import billing_id
     assigned_to = billing_id(item.get("assignedTo"))
     amount = revio_quote_nested_value(item, "total", "totalAmount", "total_amount", "amount")

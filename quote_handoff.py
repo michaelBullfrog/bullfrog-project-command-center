@@ -13,7 +13,7 @@ BASELINE_KEY = 'quote_sales_handoff_baseline_v1'
 SUBMIT_URL = 'https://mcp.bullfrog.net/submit-project'
 SALES_MAILBOXES = {'jack':'jack@bullfrog.net', 'jackharris':'jack@bullfrog.net',
     'matt':'matthew@bullfrog.net', 'matthew':'matthew@bullfrog.net', 'matthewpetrusha':'matthew@bullfrog.net',
-    'mattpetrusha':'matthew@bullfrog.net'}
+    'mattpetrusha':'matthew@bullfrog.net', 'ryanharris':'ryan.harris@bullfrog.net'}
 
 
 def owner_values(raw):
@@ -150,3 +150,4 @@ def summary(db):
     return {'monitoring':db.get(IntegrationSyncState,BASELINE_KEY) is not None,'submit_url':SUBMIT_URL,
         'notices':[{'quote_id':r.quote_id,'status':r.status,'recipient':r.recipient,'customer_name':r.customer_name,
             'quote_name':r.quote_name,'error':r.error,'sent_at':r.sent_at.isoformat()+'Z' if r.sent_at else None} for r in rows]}
+
