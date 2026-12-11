@@ -76,3 +76,29 @@ def test_historical_source_checkmarks_remain_explicitly_missing(db):
     s,p=db;p.milestones[0].status='Complete';s.commit()
     data=export_labor(s,p)
     assert data['completed_without_time']==[{'id':p.milestones[0].id,'name':'Implementation'}]
+
+
+def test_existing_project_inventory_paginates_and_does_not_invent_time(db):
+    from labor_tracking import project_inventory,record_completion
+    s,p=db
+    p2=Project(customer='Other',customer_id=None,project_name='Second',project_type='Other',stage='Complete')
+    s.add(p2);s.commit()
+    first=project_inventory(s,0,1)
+    assert first['total']==2 and first['has_more'] and first['next_offset']==1
+    assert first['projects'][0]['project_id']==p.id
+    assert first['projects'][0]['recorded_hours'] is None and first['projects'][0]['labor_entry_count']==0
+    record_completion(s,p.milestones[0],CompletionEffort.model_validate(effort()),'test@example.test');s.commit()
+    assert Decimal(project_inventory(s,0,1)['projects'][0]['recorded_hours'])==Decimal('3.75')
+    second=project_inventory(s,1,1)
+    assert second['projects'][0]['project_name']=='Second' and second['projects'][0]['customer_id'] is None
+    assert not second['has_more'] and second['next_offset'] is None
+    assert 'cost_rate' not in str(second)
+
+
+def test_project_inventory_endpoint_requires_existing_service_token(db,monkeypatch):
+    s,p=db
+    monkeypatch.setenv('BULLFROG_MCP_SERVICE_TOKEN','synthetic-service-token')
+    with pytest.raises(HTTPException) as error:main.mcp_profitability_project_inventory(req(),offset=0,limit=100,db=s)
+    assert error.value.status_code==401
+    request=Request({'type':'http','method':'GET','path':'/','headers':[(b'authorization',b'Bearer synthetic-service-token')]})
+    assert main.mcp_profitability_project_inventory(request,offset=0,limit=100,db=s)['projects'][0]['project_id']==p.id

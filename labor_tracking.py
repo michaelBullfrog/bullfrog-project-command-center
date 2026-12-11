@@ -77,3 +77,14 @@ def export_labor(db,project):
         'completed_without_time':[{'id':m.id,'name':m.name} for m in project.milestones if m.status=='Complete' and str(m.id) not in covered],
         'milestone_count':len(project.milestones),'labor':[{'source_entry_id':str(r.id),'employee':r.employee,'role':r.role,'date':r.work_date.isoformat(),'hours':str(r.hours),'note':r.note,'milestone_id':r.milestone_id,'recorded_by':r.recorded_by,'recorded_at':r.recorded_at.isoformat()} for r in rows],
         'notice':'Actual effort captured at milestone completion. Historical or externally completed milestones may lack time. Reopened milestone effort remains incurred; later completions must record additional effort only. No compensation data is included.'}
+
+
+def project_inventory(db, offset=0, limit=100):
+    """One bounded page of source projects; recorded effort is not completeness."""
+    from sqlalchemy import func
+    from models import Project
+    total=db.scalar(select(func.count()).select_from(Project))
+    projects=db.scalars(select(Project).order_by(Project.id).offset(offset).limit(limit)).all()
+    ids=[p.id for p in projects]
+    effort={row[0]:(row[1],row[2]) for row in db.execute(select(ProjectLabor.project_id,func.count(ProjectLabor.id),func.sum(ProjectLabor.hours)).where(ProjectLabor.project_id.in_(ids)).group_by(ProjectLabor.project_id))} if ids else {}
+    return {'ok':True,'projects':[{'project_id':p.id,'customer_id':p.customer_id,'customer_name':p.customer,'project_name':p.project_name,'stage':p.stage,'engineer':p.engineer,'customer_success_manager':p.technical_manager,'quote_reference':p.quote_id,'labor_entry_count':effort.get(p.id,(0,None))[0],'recorded_hours':str(effort[p.id][1]) if p.id in effort else None} for p in projects], 'total':total,'offset':offset,'next_offset':offset+len(projects) if offset+len(projects)<total else None,'has_more':offset+len(projects)<total}

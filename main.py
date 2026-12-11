@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from database import Base, SessionLocal, engine, get_db
 from models import AutomationEvent, CustomProjectTemplate, CustomerContact, HardwareOrderWorkflow, IntegrationSyncState, IntakeEmail, IntakeAttachment, Milestone, NoteAttachment, OrderFolderNotification, Project, ProjectActivity, ProjectNote, ProjectWorkItem, PsaTicketWorkflow, QuoteApprovalState, QuoteHandoffNotice
-from labor_tracking import ProjectLabor, record_completion, export_labor
+from labor_tracking import ProjectLabor, record_completion, export_labor, project_inventory
 from schemas import (
     ContactCreate, ContactOut, ContactUpdate, IntakeConvert, IntakeEmailCreate, IntakeEmailOut,
     MilestoneCreate, MilestoneOut, MilestoneUpdate, NoteOut, ProjectCreate, ProjectOut, ProjectUpdate,
@@ -4378,7 +4378,7 @@ def home(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1}
+    return {"status": "ok", "sales_intake_version": "2026-11-19-sales-attachments-v2", "email_intake_subject": "New Project", "milestone_owner_display": True, "milestone_owner_rules_version": 2, "quote_handoff_email_version": 2, "project_planner_version": 1, "actual_labor_version": 1, "profitability_inventory_version": 1}
 
 
 @app.post("/api/webhooks/revio-billing/{token}")
@@ -5726,3 +5726,9 @@ def mcp_project_labor(project_id: int, request: Request, db: Session = Depends(g
     project=db.scalar(project_query().where(Project.id==project_id))
     if not project:raise HTTPException(404,"Project not found")
     return {"ok":True,**export_labor(db,project)}
+
+
+@app.get("/api/mcp/profitability/projects")
+def mcp_profitability_project_inventory(request: Request, offset: int = Query(0,ge=0,le=1000000), limit: int = Query(100,ge=1,le=100), db: Session = Depends(get_db)):
+    require_mcp_service_token(request)
+    return project_inventory(db,offset,limit)
