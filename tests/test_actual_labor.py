@@ -133,3 +133,22 @@ def test_project_dates_use_entered_start_and_recorded_completion_not_targets(db)
     assert project_date_evidence(s,p)['end_date']=='2026-12-06'
     p.start_date=date(2026,12,10);s.commit()
     assert project_date_evidence(s,p)['end_date'] is None
+
+
+@pytest.mark.asyncio
+async def test_selected_project_work_reference_saved_and_foreign_reference_rejected(db):
+    from models import ProjectWorkItem
+    s,p=db;m=p.milestones[0]
+    work=ProjectWorkItem(project_id=p.id,template_key='test-task',phase_name='Delivery',name='Configure calling',item_type='Task',revio_item_id='77')
+    s.add(work);s.commit()
+    payload=effort(entries=[{'employee':'Gabriel','work_date':'2026-12-01','hours':'1','work_item_id':work.id,'note':'Tested routing'}])
+    await main.update_milestone(m.id,MilestoneUpdate(status='Complete',actual_labor=payload),req(),BackgroundTasks(),s)
+    row=s.scalars(select(ProjectLabor)).one()
+    assert 'Task: Configure calling' in row.note and 'Rev #77' in row.note and 'Tested routing' in row.note
+    other=Project(customer='Other',project_name='Other',project_type='Other');s.add(other);s.flush()
+    foreign=ProjectWorkItem(project_id=other.id,template_key='foreign',phase_name='Delivery',name='Other work',item_type='Ticket');s.add(foreign);s.commit()
+    payload=effort(entries=[{'employee':'Gabriel','work_date':'2026-12-01','hours':'1','work_item_id':foreign.id}])
+    with pytest.raises(HTTPException) as error:
+        await main.update_milestone(p.milestones[1].id,MilestoneUpdate(status='Complete',actual_labor=payload),req(),BackgroundTasks(),s)
+    assert error.value.status_code==422
+    assert len(s.scalars(select(ProjectLabor)).all())==1

@@ -17,6 +17,7 @@ class EffortLine(BaseModel):
     work_date:date
     hours:Decimal=Field(gt=0,le=24,max_digits=6,decimal_places=2)
     note:str=Field(default='',max_length=500)
+    work_item_id:int|None=Field(default=None,gt=0)
     @model_validator(mode='after')
     def actual_date(self):
         if self.work_date>datetime.now(ZoneInfo('America/New_York')).date():raise ValueError('Work date cannot be in the future.')
@@ -60,12 +61,19 @@ def record_completion(db,item,effort,actor):
     sid=str(effort.submission_id)
     existing=db.scalars(select(ProjectLabor).where(ProjectLabor.submission_id==sid)).all()
     if existing:raise ValueError('This labor submission was already used. Reload the project before trying again.')
+    from models import ProjectWorkItem
+    references={}
+    for line in effort.entries:
+        if line.work_item_id is None:continue
+        work=db.get(ProjectWorkItem,line.work_item_id)
+        if work is None or work.project_id!=item.project_id:raise ValueError('Selected ticket/task does not belong to this project. Reload the project and select again.')
+        references[line.work_item_id]=f"{work.item_type}: {work.name} (project work #{work.id}"+(f"; Rev #{work.revio_item_id}" if work.revio_item_id else "; planned / not synced")+")"
     rows=effort.entries or [None]
     for index,row in enumerate(rows):
         db.add(ProjectLabor(project_id=item.project_id,milestone_id=str(item.id),submission_id=sid,line_index=index,
             employee=row.employee if row else 'No additional labor',role=ROLES[row.employee] if row else 'none',
             work_date=row.work_date if row else datetime.now(ZoneInfo('America/New_York')).date(),hours=row.hours if row else Decimal(0),
-            note=row.note if row else effort.no_additional_labor_reason.strip(),recorded_by=actor))
+            note=(' · '.join(filter(None,[references.get(row.work_item_id,''),row.note]))) if row else effort.no_additional_labor_reason.strip(),recorded_by=actor))
     db.flush()
 
 
