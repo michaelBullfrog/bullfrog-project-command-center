@@ -200,3 +200,22 @@ def test_real_conversion_moves_attachments_and_downloads_remain_private(site,mon
     monkeypatch.setattr(main,'webex_oauth_configured',lambda:True)
     with TestClient(main.app) as staff:
         assert staff.get('/api/intake/attachments/'+str(aid)).status_code==401
+
+
+def test_combined_rev_description_boundary(site):
+    client,factory,_=site
+    data=payload()
+    header=('Synthetic deployment · Webex Calling · Sold project\n'
+            'Customer #1005 · Sales: Jack\nQuote: Q-123\nGo-live: Unknown\n'
+            'Contact: Synthetic Contact · contact@example.test\n')
+    data['details']['scope']='x'*(500-len(header)-2)+'🐸'
+    data['details']['sales_owner']='Jack!'
+    from sales_intake_contract import SalesDetails
+    import pytest
+    with pytest.raises(ValueError, match='500 characters'):
+        SalesDetails.model_validate(data['details'])
+    data['details']['sales_owner']='Jack'
+    assert client.post(BASE,headers=AUTH,json=data).status_code==200
+    with factory() as db:
+        item=db.scalar(select(IntakeEmail))
+        assert item.sales_details['project_description']==header+data['details']['scope']

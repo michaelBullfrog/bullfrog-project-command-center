@@ -5,5 +5,7 @@ const sales={id:9,source_type:'Sales Portal',customer_name:'Synthetic Customer',
 const context={state:{intake:[sales,{id:10,subject:'Legacy email',body:'Legacy scope',customer_id:null}]},openForm:(values,id)=>{opened={values,id}},plainEmailBody:value=>{const d=new JSDOM(value);const text=d.window.document.body.textContent;d.window.close();return text}};
 vm.createContext(context);vm.runInContext(source.slice(start,end),context);context.openIntake(9);
 assert.equal(opened.id,9);assert.equal(opened.values.project_name,'Specific project');assert.equal(opened.values.project_type,'Webex Calling');assert.equal(opened.values.target_date,'2026-12-01');assert.equal(opened.values.quote_id,'Q-123');assert.match(opened.values.scope,/Contact <name>/);
+sales.sales_details.project_description='Compact description';
+context.openIntake(9);assert.equal(opened.values.scope,'Compact description');
 context.openIntake(10);assert.equal(opened.values.project_name,'Legacy email');assert.equal('project_type' in opened.values,false);
 console.log('Sales review prefill and preserved legacy intake behavior passed');

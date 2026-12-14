@@ -116,7 +116,8 @@ def install_routes(app, require_token, lookup_customer, get_options, get_db):
             source_type='Sales Portal', customer_id=details.customer_id, customer_name=customer['customer_name'],
             quote_id=details.quote_reference or None, sales_owner=details.sales_owner,
             subject=('Sales request: ' + details.project_name)[:500], body=body,
-            sales_details_json=details.model_dump_json(), submission_hash=fingerprint,
+            sales_details_json=json.dumps({**details.model_dump(mode='json'),
+                'project_description': details.project_description()}), submission_hash=fingerprint,
             received_at=datetime.utcnow(), status='Pending', project_id=None)
         for upload in uploads:
             item.attachments.append(IntakeAttachment(**upload))

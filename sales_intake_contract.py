@@ -34,12 +34,27 @@ class SalesDetails(BaseModel):
             result.append(value)
         return result
 
+    def project_description(self):
+        # Keep the full review message separate from Rev's limited description.
+        contact = ' · '.join(filter(None, (self.contact_name, self.contact_email, self.contact_phone)))
+        return '\n'.join(filter(None, (
+            f'{self.project_name} · {self.project_type} · {self.request_type}',
+            f'Customer #{self.customer_id} · Sales: {self.sales_owner}',
+            f'Quote: {self.quote_reference}' if self.quote_reference else '',
+            f'Go-live: {self.requested_go_live or "Unknown"}',
+            f'Contact: {contact}',
+            self.scope.replace('\r\n', '\n').replace('\r', '\n'),
+        )))
+
     @model_validator(mode='after')
     def required_choices(self):
         if bool(self.requested_go_live) == self.go_live_unknown:
             raise ValueError('Provide a requested go-live date or select Unknown.')
         if self.request_type == 'Sold project' and not self.quote_reference:
             raise ValueError('A quote reference is required for a sold project.')
+        # Match the browser's UTF-16 length, including line breaks.
+        if len(self.project_description().encode('utf-16-le')) > 2 * 500:
+            raise ValueError('Combined project description exceeds 500 characters.')
         return self
 
 

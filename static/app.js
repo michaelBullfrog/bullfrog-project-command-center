@@ -110,7 +110,7 @@ function openIntake(id){
  const sender=[item.sender_name,item.sender_email].filter(Boolean).join(" — ");
  const body=plainEmailBody(item.body);
  const sales=item.source_type==="Sales Portal"&&item.sales_details?item.sales_details:null;
- openForm({customer:item.customer_name||"",customer_id:item.customer_id||"",...(sales?{quote_id:item.quote_id||"",project_type:sales.project_type,target_date:sales.requested_go_live||""}:{}),project_name:sales?sales.project_name:(item.quote_id?(item.customer_name||"New Customer")+" — New Project":item.subject),sales_owner:item.sales_owner||"",stage:"Intake",risk:"Green",priority:"Normal",scope:(sender?"Requested by "+sender+"\n\n":"")+body},id);
+ openForm({customer:item.customer_name||"",customer_id:item.customer_id||"",...(sales?{quote_id:item.quote_id||"",project_type:sales.project_type,target_date:sales.requested_go_live||""}:{}),project_name:sales?sales.project_name:(item.quote_id?(item.customer_name||"New Customer")+" — New Project":item.subject),sales_owner:item.sales_owner||"",stage:"Intake",risk:"Green",priority:"Normal",scope:sales?.project_description??((sender?"Requested by "+sender+"\n\n":"")+body)},id);
 }
 function renderTeam(){
  const groups={};active().forEach(p=>{const n=p.engineer||"Unassigned";(groups[n]??=[]).push(p)});
@@ -240,6 +240,15 @@ function openForm(project=null,intakeId=null){
  $("#create-revio-row").classList.toggle("hidden",!!project?.revio_project_id);
  $("#project-attachments-row").classList.toggle("hidden",!!project);
  if(project?.revio_project_id){$("#revio-project-status").textContent="✓ Linked to Rev PSA Project "+project.revio_project_id;$("#revio-project-status").className="lookup-status span-2 success"}
+ const scope=f.elements.scope;
+ scope.oninput=()=>{
+  const remaining=500-scope.value.length;
+  const counter=$("#project-scope-count");
+  counter.textContent=scope.value.length+" / 500 characters"+(remaining<0?" · Remove "+(-remaining)+" before sending to Rev PSA.":"");
+  scope.setCustomValidity(remaining<0 && (intakeId || f.elements.create_in_revio.checked) ? counter.textContent : "");
+ };
+ f.elements.create_in_revio.onchange=scope.oninput;
+ scope.oninput();
  $("#project-modal").classList.remove("hidden");if(project?.customer)loadSignedQuotes(project.customer,project.quote_id||"")
 }
 async function openDetail(id,initialTab="milestones"){
@@ -421,4 +430,3 @@ async function loadQuoteHandoffs(){
  box.append(row)}
  }catch(e){box.textContent="Email status unavailable: "+e.message}
 }
-
