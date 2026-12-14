@@ -244,3 +244,20 @@ def test_sales_contact_roles(site,shared):
             assert 'Billing: Synthetic Contact' in description
             assert 'Technical: Tech Person · tech@example.test · 555-0101' in description
             assert 'tech@example.test' in item.body
+
+
+def test_vendors_flow_through_intake_and_count_toward_limit(site):
+    client,factory,_=site
+    data=payload()
+    details=data['details']
+    details['third_party_vendors']='x'*450
+    assert client.post(BASE,headers=AUTH,json=data).status_code==422
+    details['third_party_vendors']=' Acme & Co — ports\r\nNorthstar — IT '
+    assert client.post(BASE,headers=AUTH,json=data).status_code==200
+    with factory() as db:
+        item=db.scalar(select(IntakeEmail))
+        assert 'Third-party vendors: Acme &amp; Co — ports\nNorthstar — IT' in item.body
+        assert item.sales_details['project_description'].endswith(
+            'Vendors: Acme & Co — ports\nNorthstar — IT\n'+details['scope'])
+    details['third_party_vendors']='Changed vendor'
+    assert client.post(BASE,headers=AUTH,json=data).status_code==409

@@ -28,6 +28,7 @@ class SalesDetails(BaseModel):
     # represent billing when the new form supplies a selection.
     same_as_billing: bool | None = Field(default=None, strict=True)
     technical_contact: TechnicalContact | None = None
+    third_party_vendors: str = Field(default='', max_length=500)
     requested_go_live: date | None = None
     go_live_unknown: bool = Field(default=False, strict=True)
     quote_reference: str = Field(default='', max_length=50)
@@ -45,6 +46,11 @@ class SalesDetails(BaseModel):
             result.append(value)
         return result
 
+    @field_validator('third_party_vendors', mode='before')
+    @classmethod
+    def normalize_vendor_lines(cls, value):
+        return value.replace('\r\n', '\n').replace('\r', '\n') if isinstance(value, str) else value
+
     def contact_lines(self):
         contact = ' · '.join(filter(None, (self.contact_name, self.contact_email, self.contact_phone)))
         if self.same_as_billing is None:
@@ -61,6 +67,7 @@ class SalesDetails(BaseModel):
             f'Quote: {self.quote_reference}' if self.quote_reference else '',
             f'Go-live: {self.requested_go_live or "Unknown"}',
             *self.contact_lines(),
+            f'Vendors: {self.third_party_vendors}' if self.third_party_vendors else '',
             self.scope.replace('\r\n', '\n').replace('\r', '\n'),
         )))
 

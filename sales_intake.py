@@ -29,6 +29,8 @@ def receipt(item):
 
 def content_hash(payload, uploads=()):
     content = {'submitter_email': payload.submitter.email.lower(), 'details': payload.details.model_dump(mode='json')}
+    if not payload.details.third_party_vendors:
+        content['details'].pop('third_party_vendors')
     if payload.details.same_as_billing is None:
         # Preserve fingerprints for retries of pre-split submissions.
         content['details'].pop('same_as_billing')
@@ -107,8 +109,11 @@ def install_routes(app, require_token, lookup_customer, get_options, get_db):
             'Request type: ' + details.request_type, 'Sales owner: ' + details.sales_owner,
             'Quote reference (sales supplied; reviewer must verify): ' + (details.quote_reference or 'Not supplied — trial'),
             'Requested go-live: ' + (details.requested_go_live.isoformat() if details.requested_go_live else 'Unknown'),
-            *details.contact_lines(), '', 'Scope and customer expectations:', details.scope,
+            *details.contact_lines(),
         ]
+        if details.third_party_vendors:
+            lines.append('Third-party vendors: ' + details.third_party_vendors)
+        lines.extend(['', 'Scope and customer expectations:', details.scope])
         if details.supporting_links:
             lines.extend(['', 'Supporting documents (review access and contents):', *details.supporting_links])
         # The existing intake body renderer strips email HTML. Escape literal
