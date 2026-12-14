@@ -219,3 +219,28 @@ def test_combined_rev_description_boundary(site):
     with factory() as db:
         item=db.scalar(select(IntakeEmail))
         assert item.sales_details['project_description']==header+data['details']['scope']
+
+
+@pytest.mark.parametrize('shared', [False, True])
+def test_sales_contact_roles(site,shared):
+    client,factory,_=site
+    data=payload()
+    details=data['details']
+    details['same_as_billing']=shared
+    tech={'name':'Tech Person','email':'tech@example.test','phone':'555-0101'}
+    details['technical_contact']=tech if shared else None
+    assert client.post(BASE,headers=AUTH,json=data).status_code==422
+    details['technical_contact']=None if shared else tech
+    assert client.post(BASE,headers=AUTH,json=data).status_code==200
+    with factory() as db:
+        item=db.scalar(select(IntakeEmail))
+        description=item.sales_details['project_description']
+        assert description.count('contact@example.test')==1
+        assert item.sales_details['same_as_billing'] is shared
+        if shared:
+            assert 'Billing & Technical: Synthetic Contact' in description
+            assert 'Billing &amp; Technical:' in item.body
+        else:
+            assert 'Billing: Synthetic Contact' in description
+            assert 'Technical: Tech Person · tech@example.test · 555-0101' in description
+            assert 'tech@example.test' in item.body

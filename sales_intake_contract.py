@@ -6,6 +6,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class TechnicalContact(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    email: str = Field(pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$', max_length=254)
+    phone: str = Field(default='', max_length=80)
+
+
 class SalesDetails(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     customer_id: str = Field(pattern=r'^[0-9]{1,50}$')
@@ -17,6 +24,10 @@ class SalesDetails(BaseModel):
     contact_name: str = Field(min_length=1, max_length=160)
     contact_email: str = Field(pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$', max_length=254)
     contact_phone: str = Field(default='', max_length=80)
+    # Legacy requests have no role selection. The original contact fields
+    # represent billing when the new form supplies a selection.
+    same_as_billing: bool | None = Field(default=None, strict=True)
+    technical_contact: TechnicalContact | None = None
     requested_go_live: date | None = None
     go_live_unknown: bool = Field(default=False, strict=True)
     quote_reference: str = Field(default='', max_length=50)
@@ -34,20 +45,29 @@ class SalesDetails(BaseModel):
             result.append(value)
         return result
 
-    def project_description(self):
-        # Keep the full review message separate from Rev's limited description.
+    def contact_lines(self):
         contact = ' · '.join(filter(None, (self.contact_name, self.contact_email, self.contact_phone)))
+        if self.same_as_billing is None:
+            return ['Contact: ' + contact]
+        if self.same_as_billing:
+            return ['Billing & Technical: ' + contact]
+        tech = self.technical_contact
+        return ['Billing: ' + contact, 'Technical: ' + ' · '.join(filter(None, (tech.name, tech.email, tech.phone)))]
+
+    def project_description(self):
         return '\n'.join(filter(None, (
             f'{self.project_name} · {self.project_type} · {self.request_type}',
             f'Customer #{self.customer_id} · Sales: {self.sales_owner}',
             f'Quote: {self.quote_reference}' if self.quote_reference else '',
             f'Go-live: {self.requested_go_live or "Unknown"}',
-            f'Contact: {contact}',
+            *self.contact_lines(),
             self.scope.replace('\r\n', '\n').replace('\r', '\n'),
         )))
 
     @model_validator(mode='after')
     def required_choices(self):
+        if (self.same_as_billing is False) != (self.technical_contact is not None):
+            raise ValueError('Provide a separate technical contact or select same as billing.')
         if bool(self.requested_go_live) == self.go_live_unknown:
             raise ValueError('Provide a requested go-live date or select Unknown.')
         if self.request_type == 'Sold project' and not self.quote_reference:

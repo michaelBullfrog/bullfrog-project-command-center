@@ -29,6 +29,10 @@ def receipt(item):
 
 def content_hash(payload, uploads=()):
     content = {'submitter_email': payload.submitter.email.lower(), 'details': payload.details.model_dump(mode='json')}
+    if payload.details.same_as_billing is None:
+        # Preserve fingerprints for retries of pre-split submissions.
+        content['details'].pop('same_as_billing')
+        content['details'].pop('technical_contact')
     if uploads:
         content["attachments"] = manifest(uploads)
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
@@ -103,8 +107,7 @@ def install_routes(app, require_token, lookup_customer, get_options, get_db):
             'Request type: ' + details.request_type, 'Sales owner: ' + details.sales_owner,
             'Quote reference (sales supplied; reviewer must verify): ' + (details.quote_reference or 'Not supplied — trial'),
             'Requested go-live: ' + (details.requested_go_live.isoformat() if details.requested_go_live else 'Unknown'),
-            'Customer contact: ' + details.contact_name, 'Contact email: ' + details.contact_email,
-            'Contact phone: ' + (details.contact_phone or 'Not supplied'), '', 'Scope and customer expectations:', details.scope,
+            *details.contact_lines(), '', 'Scope and customer expectations:', details.scope,
         ]
         if details.supporting_links:
             lines.extend(['', 'Supporting documents (review access and contents):', *details.supporting_links])
