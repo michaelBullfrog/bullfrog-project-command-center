@@ -154,6 +154,7 @@ WORK_ITEM_TEMPLATES = {
     "Webex Calling": [
         {"phase": "Planning & Handoff", "name": "Internal Handoff Meeting", "item_type": "Ticket", "owner": "sales", "hours": 1.0, "description": "Review signed scope, ownership, dependencies, and target dates with the Bullfrog delivery team."},
         {"phase": "Planning & Handoff", "name": "Customer Kickoff Call", "item_type": "Task", "owner": "csm", "hours": 1.0, "description": "Hold the customer kickoff and confirm contacts, scope, schedule, and required inputs."},
+        {"phase": "Planning & Handoff", "name": "Submit to FD", "item_type": "Ticket", "owner": "engineer", "description": "Submit the Calling project to FD and record the submission reference and any required follow-up."},
         {"phase": "Design & Discovery", "name": "Calling Design and Call Flow", "item_type": "Ticket", "owner": "engineer", "hours": 3.0, "description": "Document dial plan, calling features, auto attendants, queues, hours, caller ID, and emergency calling requirements."},
         {"phase": "Design & Discovery", "name": "Collect User and Porting Documents", "item_type": "Ticket", "owner": "csm", "hours": 1.5, "description": "Collect and validate the user spreadsheet, number inventory, LOA, CSR, and customer approvals."},
         {"phase": "Hardware & Provisioning", "name": "Order Hardware", "item_type": "Ticket", "owner": "sales", "hours": 1.0, "description": "Order the approved customer hardware after payment clearance and record the order confirmation."},
@@ -168,6 +169,7 @@ WORK_ITEM_TEMPLATES = {
     "Webex Calling + E-Fax": [
         {"phase": "Planning & Handoff", "name": "Internal Handoff Meeting", "item_type": "Ticket", "owner": "sales", "hours": 1.0, "description": "Review signed scope, ownership, dependencies, and target dates with the Bullfrog delivery team."},
         {"phase": "Planning & Handoff", "name": "Customer Kickoff Call", "item_type": "Task", "owner": "csm", "hours": 1.0, "description": "Hold the customer kickoff and confirm contacts, scope, schedule, and required inputs."},
+        {"phase": "Planning & Handoff", "name": "Submit to FD", "item_type": "Ticket", "owner": "engineer", "description": "Submit the Calling project to FD and record the submission reference and any required follow-up."},
         {"phase": "Design & Discovery", "name": "Calling Design and Call Flow", "item_type": "Ticket", "owner": "engineer", "hours": 3.0, "description": "Document dial plan, calling features, auto attendants, queues, hours, caller ID, and emergency calling requirements."},
         {"phase": "Design & Discovery", "name": "Collect User and Porting Documents", "item_type": "Ticket", "owner": "csm", "hours": 1.5, "description": "Collect and validate the user spreadsheet, number inventory, LOA, CSR, and customer approvals."},
         {"phase": "Hardware & Provisioning", "name": "Order Hardware", "item_type": "Ticket", "owner": "sales", "hours": 1.0, "description": "Order the approved customer hardware after payment clearance and record the order confirmation."},
@@ -302,7 +304,7 @@ def project_work_owner_role(phase_name: str, item_name: str = "") -> str:
         keyword in normalized_phase
         for keyword in ("design", "discover", "number port", "e-fax")
     )
-    engineer_item = "configure users and devices" in normalized_item
+    engineer_item = "configure users and devices" in normalized_item or normalized_item == "submit to fd"
     return "engineer" if engineer_phase or engineer_item else "csm"
 
 def project_work_template_key(definition: dict) -> str:
@@ -321,7 +323,7 @@ def add_project_work_items(db: Session, project: Project):
     for definition in project_work_definitions(project.project_type, db):
         template_key = project_work_template_key(definition)
         owner_role = project_work_owner_role(definition["phase"], definition["name"])
-        assignee = work_item_assignee(project, owner_role)
+        assignee = project.engineer if definition["name"] == "Submit to FD" else work_item_assignee(project, owner_role)
         identity = (definition["phase"].strip().casefold(), definition["name"].strip().casefold())
         current = existing.get(template_key) or existing_by_name.get(identity)
         if current:
@@ -2018,7 +2020,7 @@ def revio_work_phase_id(project: Project, item: ProjectWorkItem) -> str:
 def revio_work_ticket_payload(project: Project, item: ProjectWorkItem) -> dict:
     if not (project.customer_id or "").isdigit():
         raise RuntimeError("A numeric Rev PSA Customer ID is required")
-    assignee = item.assignee_name or work_item_assignee(project, item.owner_role)
+    assignee = project.engineer if item.name == "Submit to FD" else (item.assignee_name or work_item_assignee(project, item.owner_role))
     if not assignee or assignee not in PSA_USERS:
         raise RuntimeError(f"{item.name} does not have a mapped Rev PSA assignee")
     ticket_type_id, new_status_id, _, priority_id = psa_ticket_ids()
