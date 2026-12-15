@@ -416,7 +416,10 @@ projectPlanner=window.BullfrogPlanner?.create($("#project-planner"),{
  projects:()=>state.projects,stages:()=>state.options.stages||[],open:id=>openDetail(id),refresh,
  save:(id,stage,expected)=>api("/api/projects/"+id+"/stage",{method:"PATCH",body:JSON.stringify({stage,expected_stage:expected})})
 });
-load().catch(e=>{console.error(e);toast("Unable to load: "+e.message)});
+load().then(()=>{
+ const id=new URLSearchParams(location.search).get("project");
+ if(id && /^[1-9][0-9]*$/.test(id))return openDetail(Number(id))
+}).catch(e=>{console.error(e);toast("Unable to load: "+e.message)});
 
 async function loadQuoteHandoffs(){
  const box=$("#quote-handoff-status");if(!box)return;

@@ -261,3 +261,48 @@ def test_vendors_flow_through_intake_and_count_toward_limit(site):
             'Vendors: Acme & Co — ports\nNorthstar — IT\n'+details['scope'])
     details['third_party_vendors']='Changed vendor'
     assert client.post(BASE,headers=AUTH,json=data).status_code==409
+
+
+@pytest.mark.parametrize('outcome', ['ok', 'timeout', 'denied'])
+def test_webex_only_on_creation(site, monkeypatch, outcome):
+    import asyncio
+    import httpx
+    import main
+    import project_webex as bot
+    from schemas import IntakeConvert, ProjectCreate
+    from models import ProjectActivity
+    client, factory, _ = site
+    monkeypatch.setenv(bot.TOKEN, 'test-only')
+    monkeypatch.setenv('APP_BASE_URL', 'https://example.test')
+    created = client.post(BASE, headers=AUTH, json=payload()).json()
+    request = Request({'type':'http','method':'POST','path':'/review','headers':[], 'session':{}})
+    with factory() as db:
+        assert not db.scalar(select(ProjectActivity).where(ProjectActivity.action == bot.PENDING))
+        data = ProjectCreate(customer='Example <@all>', project_name='Test project',
+            project_type='Other', technical_manager='Chad', engineer='Gabriel', scope='private scope')
+        main.convert_intake(created['intake_id'], IntakeConvert(project=data), request, db)
+        main.create_project(data, request, db)
+    calls = []
+
+    def mock(req):
+        body = json.loads(req.content)
+        assert body['roomId'] == bot.ROOM
+        text = body['markdown']
+        assert '<@personEmail:chad@bullfrog.net|Chad>' in text
+        assert '<@personEmail:gabriel@bullfrog.net|Gabriel>' in text
+        assert '<@all>' not in text and 'private scope' not in text
+        assert 'https://example.test/?project=' in text
+        calls.append(text)
+        if outcome == 'timeout':
+            raise httpx.ReadTimeout('unknown')
+        return httpx.Response(403 if outcome == 'denied' else 200)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(mock)) as c:
+            await bot.dispatch(factory, c, 'test-only')
+            await bot.dispatch(factory, c, 'test-only')
+    asyncio.run(run())
+    assert len(set(calls)) == len(calls) == 2
+    expected = {'ok':'notification_sent','timeout':'webex_project_unconfirmed','denied':'webex_project_failed'}
+    with factory() as db:
+        assert len(db.scalars(select(ProjectActivity).where(ProjectActivity.action == expected[outcome])).all()) == 2

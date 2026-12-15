@@ -22,6 +22,7 @@ from sqlalchemy import inspect, or_, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from database import Base, SessionLocal, engine, get_db
+import project_webex
 from models import AutomationEvent, CustomProjectTemplate, CustomerContact, HardwareOrderWorkflow, IntegrationSyncState, IntakeEmail, IntakeAttachment, Milestone, NoteAttachment, OrderFolderNotification, Project, ProjectActivity, ProjectNote, ProjectWorkItem, PsaTicketWorkflow, QuoteApprovalState, QuoteHandoffNotice
 from labor_tracking import ProjectLabor, record_completion, export_labor, project_inventory
 from schemas import (
@@ -4216,6 +4217,7 @@ async def lifespan(app: FastAPI):
     order_folder_task = asyncio.create_task(order_folder_notification_maintenance())
     quote_task = asyncio.create_task(revio_quote_approval_maintenance())
     hardware_task = asyncio.create_task(hardware_order_maintenance())
+    webex_task = asyncio.create_task(project_webex.maintain())
     notification_task = asyncio.create_task(project_notification_maintenance())
     # Always maintain the explicitly enabled Go-Live license-count workflow.
     # The feature flag controls only the broader legacy milestone ticket chain.
@@ -4227,6 +4229,7 @@ async def lifespan(app: FastAPI):
         order_folder_task.cancel()
         quote_task.cancel()
         hardware_task.cancel()
+        webex_task.cancel()
         notification_task.cancel()
         psa_ticket_task.cancel()
 
@@ -4261,6 +4264,12 @@ async def require_webex_login(request: Request, call_next):
     if not request.session.get("user"):
         if path.startswith("/api/"):
             return JSONResponse({"detail": "Authentication required"}, status_code=401)
+        if path == "/":
+            project_id = request.query_params.get("project", "")
+            if project_id.isascii() and project_id.isdigit() and len(project_id) <= 15:
+                request.session["open_project"] = project_id
+            else:
+                request.session.pop("open_project", None)
         return RedirectResponse("/login", status_code=303)
     return await call_next(request)
 
@@ -4360,13 +4369,14 @@ async def webex_callback(request: Request, code: str | None = None, state: str |
             status_code=403,
         )
 
+    project_id = request.session.get("open_project")
     request.session.clear()
     request.session["user"] = {
         "name": person.get("displayName") or email,
         "email": email,
         "org_id": person.get("orgId"),
     }
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"/?project={project_id}" if project_id else "/", status_code=303)
 
 @app.get("/logout")
 def logout(request: Request):
@@ -4871,6 +4881,7 @@ def convert_intake(intake_id: int, payload: IntakeConvert, request: Request, db:
     promote_attachments(db, item, project)
     item.status = "Converted"
     item.project_id = project.id
+    project_webex.enqueue(db, project)
     db.commit()
     return db.scalar(project_query().where(Project.id == project.id))
 
@@ -5336,6 +5347,7 @@ def create_project(payload: ProjectCreate, request: Request, db: Session = Depen
     for name, phase_name in project_template_milestones(project.project_type, db):
         db.add(Milestone(project_id=project.id, name=name, phase_name=phase_name))
     add_project_work_items(db, project)
+    project_webex.enqueue(db, project)
     record_activity(db, project.id, request, "project_created", f"Created project {project.project_name}")
     db.commit()
     return db.scalar(project_query().where(Project.id == project.id))
