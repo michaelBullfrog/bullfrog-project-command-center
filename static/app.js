@@ -112,9 +112,20 @@ function openIntake(id){
  const sales=item.source_type==="Sales Portal"&&item.sales_details?item.sales_details:null;
  openForm({customer:item.customer_name||"",customer_id:item.customer_id||"",...(sales?{quote_id:item.quote_id||"",project_type:sales.project_type,target_date:sales.requested_go_live||""}:{}),project_name:sales?sales.project_name:(item.quote_id?(item.customer_name||"New Customer")+" — New Project":item.subject),sales_owner:item.sales_owner||"",stage:"Intake",risk:"Green",priority:"Normal",scope:sales?.project_description??((sender?"Requested by "+sender+"\n\n":"")+body)},id);
 }
+function teamProject(p){
+ const overdue=isOverdue(p);
+ const flags=[];
+ if(overdue)flags.push('<span class="badge Red">Overdue</span>');
+ if(needsAttention(p))flags.push('<span class="badge Yellow">Needs attention</span>');
+ return '<div class="team-project" data-id="'+p.id+'">'+
+  '<div class="item-title">'+safe(p.customer)+(flags.length?' '+flags.join(" "):"")+'</div>'+
+  '<div class="item-sub">'+safe(p.stage)+' · Risk: '+safe(p.risk)+'</div>'+
+  (overdue?'<div class="item-sub overdue">Next action was due '+fmtDate(p.next_action_due)+'</div>':"")+
+  '</div>';
+}
 function renderTeam(){
  const groups={};active().forEach(p=>{const n=p.engineer||"Unassigned";(groups[n]??=[]).push(p)});
- $("#team-grid").innerHTML=Object.entries(groups).sort().map(([name,items])=>'<article class="team-card"><h3>'+safe(name)+'</h3><div class="item-sub">Active project workload</div><div class="team-stats"><div><strong>'+items.length+'</strong><span class="small">Active</span></div><div><strong>'+items.filter(needsAttention).length+'</strong><span class="small">Attention</span></div><div><strong>'+items.filter(isOverdue).length+'</strong><span class="small">Overdue</span></div></div>'+items.map(p=>'<div class="team-project" data-id="'+p.id+'"><div class="item-title">'+safe(p.customer)+'</div><div class="item-sub">'+safe(p.stage)+' · '+p.risk+'</div></div>').join("")+'</article>').join("")||'<div class="empty">No active assignments.</div>'
+ $("#team-grid").innerHTML=Object.entries(groups).sort().map(([name,items])=>'<article class="team-card"><h3>'+safe(name)+'</h3><div class="item-sub">Active project workload</div><div class="team-stats"><div><strong>'+items.length+'</strong><span class="small">Active</span></div><div><strong>'+items.filter(needsAttention).length+'</strong><span class="small">Attention</span></div><div><strong>'+items.filter(isOverdue).length+'</strong><span class="small">Overdue</span></div></div>'+items.map(teamProject).join("")+'</article>').join("")||'<div class="empty">No active assignments.</div>'
 }
 function renderTemplates(){
  const el=$("#template-list");if(!el)return;
