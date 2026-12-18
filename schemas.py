@@ -1,3 +1,4 @@
+from did_assignment import Batch as DIDBatch
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,6 +13,7 @@ class MilestoneCreate(BaseModel):
 from labor_tracking import CompletionEffort
 
 class MilestoneUpdate(BaseModel):
+    did_batch: DIDBatch | None = None
     actual_labor: CompletionEffort | None = None
     name: str | None = None
     status: str | None = None

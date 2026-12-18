@@ -24,3 +24,62 @@ def test_project_dids(monkeypatch):
         request = Request(dict(type='http',headers=[(b'authorization',b'Bearer fixture')]))
         rows = main.mcp_project_dids(request,db)['projects']
         assert len(rows)==1 and rows[0]['dids']=='2485550100'
+
+
+@pytest.mark.asyncio
+async def test_closeout_assignment(monkeypatch):
+    from fastapi import BackgroundTasks
+    from schemas import MilestoneUpdate
+    import did_assignment as did
+    from uuid import uuid4
+    monkeypatch.setenv('SESSION_SECRET','fixture')
+    engine=create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        p=Project(customer='Demo',customer_id='1996',project_name='Voice',project_type='Webex Calling',
+                  engineer='Zach',technical_manager='Ryan',stage='Complete',revio_project_id='885')
+        db.add(p);db.flush()
+        main.ensure_did_milestone(db,p)
+        db.flush()
+        main.ensure_did_milestone(db,p)
+        db.commit()
+        item,=p.milestones
+        assert item.phase_name=='Go Live & Closeout'
+        for email in ('michael','ryan','zach'):
+            did.authorize(p,email+'@bullfrog.net')
+        for email in ('ryan.harris','gabriel','chad'):
+            with pytest.raises(HTTPException):
+                did.authorize(p,email+'@bullfrog.net')
+        email='zach@bullfrog.net'
+        req=Request(dict(type='http',headers=[],session={'user':{'email':email}}))
+        with pytest.raises(HTTPException):
+            await main.update_milestone(item.id,MilestoneUpdate(status='Complete'),req,BackgroundTasks(),db)
+        records=[]
+        async def get(path, **params):
+            if path=='/services/2358':
+                return dict(serviceId=2358,customerId=1996,status='Active')
+            data=[dict(groupId=88,groupName='Voice',status='ACTIVE')] if path.endswith('groups') else records
+            return dict(data=data,pagination=dict(currentPage=1,lastPage=1,total=len(data)))
+        async def send(method,path,body):
+            assert body==dict(numbers=['2485550100'],numberGroupId=88,serviceId=2358)
+            records.append(dict(identifier='2485550100',numberGroupId=88,customerId=1996,serviceId=2358,status='ASSIGNED'))
+        batch=did.Batch(numbers='DID\n2485550100',group=88)
+        batch.proof=(await did.process(p,email,batch,get))['proof']
+        async def fake(project,actor,fn,batch,apply):
+            assert apply
+            return await did.process(project,actor,batch,get,send)
+        monkeypatch.setattr(did,'run',fake)
+        with pytest.raises(did.Hold):
+            await did.process(p,email,batch,get,lambda *args:noop())
+        assert item.status!='Complete'
+        payload=MilestoneUpdate(status='Complete',did_batch=batch,actual_labor=dict(
+            submission_id=uuid4(),entries=[],no_additional_labor_reason='Already logged against support ticket'))
+        await main.update_milestone(item.id,payload,req,BackgroundTasks(),db)
+        assert item.status=='Complete' and p.stage=='Complete' and p.dids=='2485550100'
+        with pytest.raises(HTTPException):
+            await main.update_milestone(item.id,payload,req,BackgroundTasks(),db)
+        assert len(records)==1
+
+
+async def noop():
+    pass

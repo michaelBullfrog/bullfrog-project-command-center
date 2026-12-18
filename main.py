@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from database import Base, SessionLocal, engine, get_db
 import project_webex
+import did_assignment as did
 from models import AutomationEvent, CustomProjectTemplate, CustomerContact, HardwareOrderWorkflow, IntegrationSyncState, IntakeEmail, IntakeAttachment, Milestone, NoteAttachment, OrderFolderNotification, Project, ProjectActivity, ProjectNote, ProjectWorkItem, PsaTicketWorkflow, QuoteApprovalState, QuoteHandoffNotice
 from labor_tracking import ProjectLabor, record_completion, export_labor, project_inventory
 from schemas import (
@@ -1765,6 +1766,8 @@ async def revio_sync_project_phases(project: Project, db: Session) -> dict:
     configured_names = [phase["name"] for phase in definitions]
     grouped: dict[str, list[Milestone]] = {name: [] for name in configured_names}
     for milestone in project.milestones:
+        if milestone.name == did.NAME:
+            continue
         phase_name = milestone.phase_name or milestone_phase_info(project.project_type, milestone.name, db)[0]
         milestone.phase_name = phase_name
         grouped.setdefault(phase_name, []).append(milestone)
@@ -1881,6 +1884,8 @@ async def revio_sync_project_phases(project: Project, db: Session) -> dict:
             for item in revio_milestones
         }
         for milestone in project.milestones:
+            if milestone.name == did.NAME:
+                continue
             revio_item = by_id.get(str(milestone.revio_milestone_id)) or by_name.get(
                 normalize_customer_name(milestone.name)
             )
@@ -3333,9 +3338,19 @@ def record_automation_activity(db: Session, project_id: int, action: str, descri
     ))
 
 
+def ensure_did_milestone(db, project):
+    if not did.eligible(project):
+        return
+    existing = db.scalar(select(Milestone).where(Milestone.project_id == project.id, Milestone.name == did.NAME))
+    if not existing:
+        db.add(Milestone(project_id=project.id, name=did.NAME, phase_name=did.PHASE))
+
+
 def ensure_project_workflow_milestones():
     db = SessionLocal()
     try:
+        for pilot in db.scalars(select(Project).where(Project.customer_id == '1996').with_for_update()):
+            ensure_did_milestone(db, pilot)
         projects = list(db.scalars(select(Project).where(Project.stage != "Complete")).all())
         for project in projects:
             existing_items = list(db.scalars(
@@ -4872,6 +4887,8 @@ def convert_intake(intake_id: int, payload: IntakeConvert, request: Request, db:
     db.add(project)
     db.flush()
     for name, phase_name in project_template_milestones(project.project_type, db):
+        if name == 'Closeout':
+            ensure_did_milestone(db, project)
         db.add(Milestone(project_id=project.id, name=name, phase_name=phase_name))
     add_project_work_items(db, project)
     record_activity(
@@ -5356,6 +5373,8 @@ def create_project(payload: ProjectCreate, request: Request, db: Session = Depen
     db.add(project)
     db.flush()
     for name, phase_name in project_template_milestones(project.project_type, db):
+        if name == 'Closeout':
+            ensure_did_milestone(db, project)
         db.add(Milestone(project_id=project.id, name=name, phase_name=phase_name))
     add_project_work_items(db, project)
     project_webex.enqueue(db, project)
@@ -5366,6 +5385,7 @@ def create_project(payload: ProjectCreate, request: Request, db: Session = Depen
 def project_detail_output(project: Project, db: Session) -> ProjectOut:
     """Resolve milestone responsibility, falling back to the configured phase role."""
     output = ProjectOut.model_validate(project)
+    output.milestones.sort(key=lambda m: 1 if m.name == 'Closeout' and m.phase_name == did.PHASE else 0)
     phases = project_phase_definitions(project.project_type, db)
     for milestone in output.milestones:
         phase = next((p for p in phases if p["name"] == milestone.phase_name), None)
@@ -5404,6 +5424,7 @@ def update_project(project_id: int, payload: ProjectUpdate, request: Request, db
                 f"Changed {label} from {activity_value(old_value) or 'Not set'} to {activity_value(value) or 'Not set'}",
                 field_name=key, old_value=old_value, new_value=value,
             )
+    ensure_did_milestone(db, project)
     db.commit()
     return db.scalar(project_query().where(Project.id == project_id))
 
@@ -5504,6 +5525,22 @@ async def sync_revio_milestone_completion(
     return True
 
 
+@app.get("/api/projects/{project_id}/dids")
+async def did_inventory(project_id: int, request: Request, db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    return await did.run(project, current_actor(request)[1], revio_psa_access_token)
+
+
+@app.post("/api/projects/{project_id}/dids/preview")
+async def did_preview(project_id: int, batch: did.Batch, request: Request, db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    return await did.run(project, current_actor(request)[1], revio_psa_access_token, batch)
+
+
 @app.patch("/api/milestones/{milestone_id}", response_model=MilestoneOut)
 async def update_milestone(
     milestone_id: int, payload: MilestoneUpdate, request: Request,
@@ -5512,19 +5549,32 @@ async def update_milestone(
     item = db.scalar(select(Milestone).where(Milestone.id == milestone_id).with_for_update())
     if not item:
         raise HTTPException(404, "Milestone not found")
+    is_did = item.name == did.NAME
+    if payload.name == did.NAME or (is_did and payload.name is not None):
+        raise HTTPException(422, "The DID milestone has a reserved name.")
+    if is_did:
+        project = db.scalar(select(Project).where(Project.id == item.project_id).with_for_update())
+        did.authorize(project, current_actor(request)[1])
+        if payload.status == "Complete" and (item.status == "Complete" or not payload.did_batch):
+            raise HTTPException(409, "Open the DID milestone to preview assignments first.")
     old_status = item.status
     if payload.status == "Complete" and old_status != "Complete":
         try:
             record_completion(db, item, payload.actual_labor, current_actor(request)[1] or current_actor(request)[0])
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
-    for key, value in payload.model_dump(exclude_unset=True, exclude={"actual_labor"}).items():
+        if is_did:
+            result = await did.run(project, current_actor(request)[1], revio_psa_access_token,
+                                   payload.did_batch, apply=True)
+            record_activity(db, item.project_id, request, "milestone_updated",
+                f"Verified {result['total']} DIDs on Rev service #2358 ({result['sent']} newly assigned).")
+    for key, value in payload.model_dump(exclude_unset=True, exclude={"actual_labor","did_batch"}).items():
         setattr(item, key, value)
     item.completed_date = date.today() if item.status == "Complete" else None
     if old_status != item.status:
         project = db.get(Project, item.project_id)
         revio_completion_synced = False
-        if project and project.revio_project_id and (
+        if not is_did and project and project.revio_project_id and (
             item.status == "Complete" or old_status == "Complete"
         ):
             try:
@@ -5560,7 +5610,7 @@ async def update_milestone(
         )
         next_action = next_milestone.name if next_milestone else "Review project for completion"
         next_due = next_milestone.due_date if next_milestone else None
-        if project and (project.next_action != next_action or project.next_action_due != next_due):
+        if project and not (is_did and project.stage == "Complete") and (project.next_action != next_action or project.next_action_due != next_due):
             old_action = project.next_action
             project.next_action = next_action
             project.next_action_due = next_due
