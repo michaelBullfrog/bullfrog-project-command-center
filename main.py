@@ -974,6 +974,7 @@ def ensure_database_schema():
             connection.execute(text("ALTER TABLE projects ADD COLUMN quote_id VARCHAR(50)"))
     project_additions = {
         "dids": "TEXT",
+        "fax_numbers": "TEXT",
         "revio_project_id": "VARCHAR(50)",
         "revio_project_status_id": "INTEGER",
         "revio_project_priority_id": "INTEGER",
@@ -5414,9 +5415,9 @@ def update_project(project_id: int, payload: ProjectUpdate, request: Request, db
         old_value = getattr(project, key)
         if old_value != value:
             setattr(project, key, value)
-            if key == "dids":
+            if key in ("dids", "fax_numbers"):
                 record_activity(db, project.id, request, "project_updated",
-                                "Updated project DIDs", field_name=key)
+                                "Updated project DIDs" if key == "dids" else "Updated project fax numbers", field_name=key)
                 continue
             label = FIELD_LABELS.get(key, key.replace("_", " ").title())
             record_activity(
@@ -5567,7 +5568,8 @@ async def update_milestone(
             result = await did.run(project, current_actor(request)[1], revio_psa_access_token,
                                    payload.did_batch, apply=True)
             record_activity(db, item.project_id, request, "milestone_updated",
-                f"Verified {result['total']} DIDs on Rev service #2358 ({result['sent']} newly assigned).")
+                f"Verified {result['total']} DIDs on Rev service #2358 ({result['sent']} newly assigned) "
+                f"and {result['fax_count']} customer fax numbers.")
     for key, value in payload.model_dump(exclude_unset=True, exclude={"actual_labor","did_batch"}).items():
         setattr(item, key, value)
     item.completed_date = date.today() if item.status == "Complete" else None

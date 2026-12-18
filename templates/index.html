@@ -134,9 +134,13 @@
           <label>Project Hours <span class="label-help">Rev PSA time budget</span><input name="estimated_hours" type="number" min="0" step="0.25" placeholder="Example: 12"></label>
           <label class="check form-check"><input name="is_billable" type="checkbox" checked> Billable project</label>
           <label class="span-2">Scope / Rev PSA Project Description<textarea name="scope" rows="5" aria-describedby="project-scope-count"></textarea><small id="project-scope-count" role="status"></small></label>
-          <label class="span-2">DIDs
+          <label class="span-2">Voice DIDs
             <textarea name="dids" maxlength="5000" rows="4" placeholder="2485550100&#10;2485550101"></textarea>
-            <small>One phone number per line or separated by commas. Save here, then review assignments in Service Activation → DIDs.</small>
+            <small>One phone number per line or separated by commas. Review assignments under Go Live &amp; Closeout → Add DIDs to Rev.</small>
+          </label>
+          <label class="span-2">Fax numbers
+            <textarea name="fax_numbers" maxlength="5000" rows="3" placeholder="One fax number per line"></textarea>
+            <small>Save here, then review and send from the Add DIDs to Rev milestone.</small>
           </label>
           <label class="span-2">Rev PSA Project Notes<textarea name="project_notes" rows="2"></textarea></label>
           <label class="span-2 file-label" id="project-attachments-row">Project attachments <span>Added to the project Notes section · PNG, JPG, PDF, Word, Excel or TXT · 10 MB each</span><input name="project_files" type="file" accept=".png,.jpg,.jpeg,.pdf,.doc,.docx,.xls,.xlsx,.txt" multiple></label>
@@ -187,7 +191,7 @@
   <div id="toast" class="toast hidden"></div>
   <script src="/static/project-planner.js?v=2"></script>
   <script src="/static/labor-completion.js?v=4"></script>
-  <script src="/static/did-milestone.js?v=1"></script>
+  <script src="/static/did-milestone.js?v=2"></script>
   <script src="/static/app.js?v=1.20.6"></script>
 </body>
 </html>

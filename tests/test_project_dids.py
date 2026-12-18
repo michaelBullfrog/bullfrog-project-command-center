@@ -83,3 +83,77 @@ async def test_closeout_assignment(monkeypatch):
 
 async def noop():
     pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('scenario',['mixed','fax_only','changed','missing','unverified','duplicate'])
+async def test_customer_fax(monkeypatch,scenario):
+    import did_assignment as did
+    import customer_fax as fax
+    from copy import deepcopy
+    from types import SimpleNamespace
+    monkeypatch.setenv('SESSION_SECRET','fixture')
+    p=SimpleNamespace(id=47,customer_id='1996',project_type='Webex Calling',engineer='Zach',
+        technical_manager='Ryan',dids='2485550108',fax_numbers=None,revio_project_id='885')
+    actor='zach@bullfrog.net'
+    info=dict(customerId=1996,name='Demo',billProfileId=2,identity='Business',type='Test',status='Open',
+              address=dict(addressLine1='123 Main',countryCode='USA',cityMunicipality='Troy',postalCode='48084',postalCodeExt='0100'),
+              faxNumber='2485550199',customFields=[dict(key='BF Sales Rep',value='Existing'),
+              dict(key='fax_numbers',value=dict(value='2485550102'))])
+    assigned=[]
+    writes=[]
+    async def get(path,**kw):
+        if path==fax.DEFINITIONS:
+            return [] if scenario=='missing' else [dict(fieldName='fax_numbers',displayName='Fax Numbers',fieldType='TextArea')]
+        if path==fax.CUSTOMER_PATH:
+            return deepcopy(info)
+        if path=='/services/2358':
+            return dict(serviceId=2358,customerId=1996,status='Active')
+        if path.endswith('groups'):
+            data=[dict(groupId=88,groupName='Test',status='ACTIVE')]
+        else:
+            data=[r for r in assigned if kw.get('IdentifierPart',r['identifier'])==r['identifier']]
+        return dict(data=data,pagination=dict(currentPage=1,lastPage=1,total=len(data)))
+    async def send(method,path,body):
+        writes.append((method,path))
+        if method=='POST':
+            assert body['serviceId']==2358 and body['numbers']==voice+faxes
+            for n in body['numbers']:
+                assigned.append(dict(identifier=n,customerId=1996,serviceId=2358,status='ASSIGNED',numberGroupId=88))
+        else:
+            assert path==fax.CUSTOMER_PATH and method=='PUT'
+            assert body['companyName']=='Demo' and body['faxNumber']=='2485550199'
+            assert body['address']['postalCodeExtension']=='0100'
+            assert body['customFields'][0]==info['customFields'][0]
+            assert body['customFields'][1]['value']['value']=='2485550102, 2485550103, 2485550104'
+            if scenario!='unverified':
+                info['customFields']=body['customFields']
+    voice=[] if scenario=='fax_only' else ['2485550101']
+    faxes=['2485550102','2485550103','2485550104']
+    batch=did.Batch(numbers=','.join(voice),faxes=','.join(faxes),group=88)
+    if scenario=='duplicate':
+        batch.faxes='12485550101'
+    if scenario in ('duplicate','missing'):
+        with pytest.raises(did.Hold):
+            await did.process(p,actor,batch,get)
+        return
+    preview=await did.process(p,actor,batch,get)
+    assert preview['count']==len(voice)+3 and preview['faxNew']==2
+    batch.proof=preview['proof']
+    if scenario=='changed':
+        info['customFields'][0]['value']='Changed'
+        with pytest.raises(did.Hold):
+            await did.process(p,actor,batch,get,send)
+        assert not writes
+        return
+    if scenario=='unverified':
+        with pytest.raises(did.Hold,match='Fax update not verified'):
+            await did.process(p,actor,batch,get,send)
+        assert p.fax_numbers is None
+        return
+    result=await did.process(p,actor,batch,get,send)
+    assert result['fax_count']==3 and p.fax_numbers.splitlines()==faxes
+    assert p.dids==('2485550108' if not voice else voice[0])
+    batch.proof=(await did.process(p,actor,batch,get))['proof']
+    await did.process(p,actor,batch,get,send)
+    assert len(writes)==2

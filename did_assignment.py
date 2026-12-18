@@ -1,6 +1,7 @@
 """Go Live DID assignment for the Test Customer voice service."""
 import asyncio
 import csv
+import customer_fax
 import io
 import os
 import re
@@ -32,7 +33,8 @@ def authorize(project, email):
 
 
 class Batch(BaseModel):
-    numbers: str = Field(min_length=1, max_length=5000)
+    numbers: str = Field(default='', max_length=5000)
+    faxes: str = Field(default='', max_length=5000)
     group: int = Field(default=0, ge=0)
     proof: str = Field(default='', max_length=512)
 
@@ -194,7 +196,7 @@ async def submit(get, send, plan):
 def proof_data(project, email, plan):
     import hashlib
     import json
-    snapshot = [project.id, project.customer_id, project.dids, project.revio_project_id, email, plan]
+    snapshot = [project.id, project.customer_id, project.dids, project.fax_numbers, project.revio_project_id, email, plan]
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
@@ -205,12 +207,24 @@ async def process(project, email, batch, get, send=None):
         groups = await active_groups(get)
         return dict(assigned=len(assigned), rate=service.get('rateGroupId'),
                     groups=[dict(id=k,name=g['groupName']) for k,g in groups.items()])
-    numbers = parse(batch.numbers)
-    plan, display, blocked = await preview(get, numbers, batch.group)
+    numbers = parse(batch.numbers) if batch.numbers.strip() else []
+    faxes = parse(batch.faxes) if batch.faxes.strip() else []
+    check(0 < len(numbers)+len(faxes) <= 100, 'Enter up to 100 numbers total.')
+    check(not set(numbers).intersection(faxes), 'A number appears in both columns. List it once.')
+    plan, display, blocked = await preview(get, numbers + faxes, batch.group)
+    display = [(n, ('Fax · ' if n in faxes else 'Voice · ') + status) for n,status in display]
+    plan['faxes'] = faxes
+    added = []
+    if faxes:
+        fax, _ = await customer_fax.prepare(get, faxes, customer_fax.LABEL)
+        plan['fax'] = fax
+        added = fax['add']
+        for n in faxes:
+            display.append((n, 'Customer · Fax Numbers' + (' · Add' if n in added else ' · Already saved')))
     signer = URLSafeTimedSerializer(os.environ['SESSION_SECRET'], salt='project-did-confirmation')
     digest = proof_data(project, email, plan)
     if send is None:
-        return dict(display=display, count=len(plan['changes']), total=len(numbers),
+        return dict(display=display, count=len(plan['changes']), total=len(numbers)+len(faxes), faxNew=len(added),
                     proof=None if blocked else signer.dumps(digest))
     try:
         current = signer.loads(batch.proof, max_age=600)
@@ -218,8 +232,16 @@ async def process(project, email, batch, get, send=None):
         raise Hold('Preview expired. Preview again before sending.') from None
     check(not blocked and current == digest, 'Project or Rev inventory changed. Preview again.')
     sent = await submit(get, send, plan) if plan['changes'] else 0
-    project.dids = '\n'.join(numbers)
-    return dict(sent=sent, total=len(numbers))
+    if faxes:
+        try:
+            await customer_fax.apply(get, send, faxes, plan['fax'])
+        except (TimeoutError,httpx.HTTPError,KeyError,ValueError,RuntimeError,TypeError,Hold) as exc:
+            prefix = 'Service assignments verified. '
+            raise Hold(prefix+'Fax update not verified. Check the customer in Rev and preview again.') from exc
+        project.fax_numbers = '\n'.join(faxes)
+    if numbers:
+        project.dids = '\n'.join(numbers)
+    return dict(sent=sent, total=len(numbers)+len(faxes), fax_count=len(faxes))
 
 
 async def run(project, email, token_fn, batch=None, apply=False):
@@ -240,6 +262,11 @@ async def run(project, email, token_fn, batch=None, apply=False):
                 return response.json()
 
             async def send(method, path, body):
+                if method == 'PUT' and path == customer_fax.CUSTOMER_PATH:
+                    response = await client.put(url+path,json=body)
+                    response.raise_for_status()
+                    check(response.status_code==204, 'Check the Rev customer fax field.')
+                    return
                 check(body['serviceId'] == TARGET and (method,path) in {
                     ('POST', BASE+'/manage/add-numbers'), ('PUT', BASE+'/manage/assign-numbers')},
                     'Invalid destination.')
