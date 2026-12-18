@@ -29,7 +29,7 @@ window.assignProjectDids = async function(project, milestone, api) {
   const path = '/api/projects/'+project.id+'/dids';
   const info = await api(path);
   const dlg = document.createElement('dialog');
-  dlg.style.cssText='width:min(660px,94vw);max-height:90vh;overflow:auto;border:1px solid #d5e4da;border-radius:18px;padding:24px;color:#153d30';
+  dlg.style.cssText='width:min(830px,94vw);max-height:90vh;overflow:auto;border:1px solid #d5e4da;border-radius:18px;padding:24px;color:#153d30';
   dlg.innerHTML = `
     <small>GO LIVE &amp; CLOSEOUT · TEST CUSTOMER #1996</small>
     <h2>Add voice and fax numbers</h2>
@@ -50,23 +50,34 @@ window.assignProjectDids = async function(project, milestone, api) {
       <select id="did-group" style="width:100%"><option value="0">Existing inventory only</option></select>
     </label>
     <div id="did-rows" style="max-height:185px;overflow:auto;margin-top:12px"></div>
-    <p role="status" style="font-weight:600"></p>
+    <style>
+      #did-effort{border-top:1px solid #d5e4da;margin-top:12px;padding:12px 0}
+      #did-effort .labor-entry>*{min-width:0}
+      #did-effort .labor-entry input,#did-effort .labor-entry select{min-width:0;width:100%}
+      @media(max-width:680px){#did-effort .labor-entry{grid-template-columns:1fr 1fr!important}}
+    </style>
+    <section id="did-effort" hidden></section>
+    <div style="position:sticky;bottom:-24px;background:white;padding:10px 0 18px;border-top:1px solid #d5e4da">
+    <p role="status" style="font-weight:600;margin:0 0 10px"></p>
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button class="secondary" id="did-cancel">Cancel</button>
       <button class="primary" id="did-next">Preview numbers</button>
-    </div>`;
+    </div></div>`;
   const el = selector=>dlg.querySelector(selector);
   const list=el('#did-list'), fax=el('#did-fax'), file=el('#did-file'), group=el('#did-group'), rows=el('#did-rows');
-  const next=el('#did-next'), cancel=el('#did-cancel'), status=el('[role=status]');
+  const next=el('#did-next'), cancel=el('#did-cancel'), status=el('[role=status]'), effortBox=el('#did-effort');
   el('#did-info').textContent=project.project_name+' → Service #2358 · '+info.assigned+' already assigned';
   list.value=project.dids||''; fax.value=project.fax_numbers||'';
   for (const g of info.groups) group.add(new Option('#'+g.id+' · '+g.name,g.id));
-  let review=null, busy=false, effort=null;
+  let review=null, busy=false;
+  const labor=window.projectLaborForm({inline:true,milestone,workItems:project.work_items||[]});
+  labor.form.onsubmit=e=>e.preventDefault();
+  effortBox.append(labor.form);
   function reset(){
-    review=null; rows.replaceChildren(); status.textContent=''; next.textContent='Preview numbers';
+    review=null; effortBox.hidden=true; rows.replaceChildren(); status.textContent=''; next.textContent='Preview numbers';
   }
   function lock(value){
-    busy=value;
+    busy=value; effortBox.inert=value;
     for(const input of [list,fax,file,group,next,cancel]) input.disabled=value;
   }
   list.oninput=fax.oninput=group.onchange=reset;
@@ -90,6 +101,13 @@ window.assignProjectDids = async function(project, milestone, api) {
     cancel.onclick=()=>finish(false);
     dlg.oncancel=e=>{e.preventDefault();if(!busy)finish(false)};
     next.onclick=async()=>{
+      if(busy)return;
+      let effort;
+      if(review){
+        if(!labor.form.reportValidity())return;
+        effort=labor.read();
+        if(!effort)return;
+      }
       lock(true);
       try {
         const batch={numbers:list.value,faxes:fax.value,group:Number(group.value)};
@@ -108,12 +126,10 @@ window.assignProjectDids = async function(project, milestone, api) {
           if(!data.proof){status.textContent='Resolve the flagged numbers or select a Number Group before sending.';return}
           review=data;
           status.textContent=data.count+' to assign to service · '+data.faxNew+' to add to customer fax field.';
-          next.textContent='Record effort';
-        }else if(next.textContent==='Record effort'){
-          effort=await window.collectProjectLabor({milestone,workItems:project.work_items||[],submitLabel:'Continue to confirmation'});
-          if(!effort)return;
-          next.textContent=(review.count||review.faxNew)?'Send to Rev & complete':'Verify & complete';
-          status.textContent='Service #2358: '+review.count+' new assignments. Customer #1996: '+review.faxNew+' new fax numbers.';
+          effortBox.hidden=false;
+          next.textContent=(review.count||review.faxNew)?'Send numbers to Rev & complete':'Verify in Rev & complete';
+          status.textContent+=' Enter effort below or select No additional labor.';
+          rows.scrollIntoView({block:'start'});
         }else{
           status.textContent='Verifying assignments with Rev…';
           await api('/api/milestones/'+milestone.id,{method:'PATCH',body:JSON.stringify({

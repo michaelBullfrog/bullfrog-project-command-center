@@ -1,0 +1,36 @@
+const assert = require('node:assert/strict'), fs=require('fs'), {JSDOM}=require('jsdom');
+const w=new JSDOM('',{url:'https://projects.example',runScripts:'outside-only'}).window;
+w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+w.HTMLElement.prototype.scrollIntoView=function(){};
+for(const file of ['labor-completion','did-milestone'])w.eval(fs.readFileSync('static/'+file+'.js','utf8'));
+const q=s=>w.document.querySelector(s);
+(async()=>{
+ const writes=[];
+ const api=async(path,opts)=>{
+   if(!opts)return {groups:[],assigned:1};
+   if(path.endsWith('/preview'))return {proof:'reviewed',count:1,faxNew:1,display:[['2485550101','New fax']]};
+   writes.push(JSON.parse(opts.body));
+ };
+ const done=w.assignProjectDids({id:47,dids:'2485550100',fax_numbers:'2485550101'}, {id:7},api);
+ await new Promise(r=>setImmediate(r));
+ const next=q('#did-next');
+ await next.onclick();
+ assert.match(next.textContent,/Send numbers to Rev/);
+ assert.equal(q('#did-effort').hidden,false);
+ await next.onclick();
+ assert.equal(writes.length,0);
+ q('[aria-label="Employee"]').value='Chad';
+ q('[aria-label="Actual hours"]').value='0.25';
+ q('#did-list').oninput();
+ assert.equal(next.textContent,'Preview numbers');
+ await next.onclick();
+ assert.equal(writes.length,0);
+ await next.onclick();
+ assert.equal(await done,true);
+ assert.equal(writes.length,1);
+ assert.equal(writes[0].actual_labor.entries[0].hours,'0.25');
+ assert.equal(writes[0].did_batch.faxes,'2485550101');
+ assert.equal(writes[0].did_batch.proof,'reviewed');
+ console.log('Inline effort, preview invalidation and explicit Rev submission passed');
+ w.close();
+})().catch(e=>{console.error(e);process.exitCode=1});
