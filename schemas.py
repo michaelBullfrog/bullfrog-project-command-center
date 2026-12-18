@@ -109,6 +109,7 @@ class ActivityOut(BaseModel):
 class ProjectBase(BaseModel):
     customer: str = Field(min_length=1, max_length=160)
     customer_id: str | None = Field(default=None, max_length=50)
+    dids: str | None = Field(default=None, max_length=5000)
     quote_id: str | None = Field(default=None, max_length=50)
     revio_project_id: str | None = Field(default=None, max_length=50)
     revio_project_status_id: int | None = None
@@ -144,6 +145,7 @@ class ProjectCreate(ProjectBase):
 class ProjectUpdate(BaseModel):
     customer: str | None = None
     customer_id: str | None = None
+    dids: str | None = Field(default=None, max_length=5000)
     quote_id: str | None = None
     revio_project_status_id: int | None = None
     revio_project_priority_id: int | None = None

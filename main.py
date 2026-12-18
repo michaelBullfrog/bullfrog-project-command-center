@@ -972,6 +972,7 @@ def ensure_database_schema():
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE projects ADD COLUMN quote_id VARCHAR(50)"))
     project_additions = {
+        "dids": "TEXT",
         "revio_project_id": "VARCHAR(50)",
         "revio_project_status_id": "INTEGER",
         "revio_project_priority_id": "INTEGER",
@@ -5267,6 +5268,16 @@ def require_mcp_service_token(request: Request):
         raise HTTPException(status_code=401, detail={"code": "service_token_mismatch", "supplied_length": len(supplied), "expected_length": len(expected)})
 
 
+@app.get("/api/mcp/customers/1996/project-dids")
+def mcp_project_dids(request: Request, db: Session = Depends(get_db)):
+    require_mcp_service_token(request)
+    rows = db.scalars(select(Project).where(Project.customer_id == "1996")
+                      .order_by(Project.updated_at.desc())).all()
+    return {"customer_id": "1996", "projects": [
+        {"project_id": p.id, "project_name": p.project_name, "quote_id": p.quote_id,
+         "revio_project_id": p.revio_project_id, "dids": p.dids} for p in rows]}
+
+
 @app.get("/api/mcp/customers/{customer_id}/projects")
 def mcp_customer_projects(
     customer_id: str,
@@ -5383,6 +5394,10 @@ def update_project(project_id: int, payload: ProjectUpdate, request: Request, db
         old_value = getattr(project, key)
         if old_value != value:
             setattr(project, key, value)
+            if key == "dids":
+                record_activity(db, project.id, request, "project_updated",
+                                "Updated project DIDs", field_name=key)
+                continue
             label = FIELD_LABELS.get(key, key.replace("_", " ").title())
             record_activity(
                 db, project.id, request, "project_updated",

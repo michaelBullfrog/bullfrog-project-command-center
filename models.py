@@ -12,6 +12,7 @@ class Project(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     customer: Mapped[str] = mapped_column(String(160), index=True)
     customer_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    dids: Mapped[str | None] = mapped_column(Text, nullable=True)
     quote_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     revio_project_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     revio_project_status_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
