@@ -120,3 +120,9 @@ button:disabled{opacity:.72;cursor:wait}
 .quote-handoff-panel{margin:12px 0 18px;border:1px solid #dce8da;border-radius:10px;padding:12px}.quote-handoff-panel summary{cursor:pointer;font-weight:700}.quote-handoff-row{display:grid;gap:4px;padding:10px 0;border-top:1px solid #edf1ed;overflow-wrap:anywhere}.quote-handoff-row small{color:#805329}.quote-handoff-row button{justify-self:start}
 
 .created-range{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:-4px 0 17px}.created-range[hidden],.created-range-error[hidden]{display:none}.created-range label{display:grid;gap:4px;color:var(--muted);font-size:12px;font-weight:600;min-width:150px}.created-range .item-sub{padding-bottom:8px}.created-range-error{color:var(--red);font-weight:600;font-size:12px;padding-bottom:8px}
+
+/* Created time sorting on the Projects table. */
+.created-sort-button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;padding:0;cursor:pointer}
+.created-sort-button:hover,.created-sort-button:focus-visible,#created-sort-header[aria-sort="ascending"] .created-sort-button,#created-sort-header[aria-sort="descending"] .created-sort-button{color:var(--green-dark)}
+.created-sort-button:focus-visible{outline:2px solid var(--green-dark);outline-offset:4px;border-radius:2px}
+.created-sort-icon{font-size:14px;line-height:1;flex-shrink:0}
