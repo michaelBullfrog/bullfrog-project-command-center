@@ -984,6 +984,7 @@ def ensure_database_schema():
         "start_date": "DATE",
         "project_budget": "DOUBLE PRECISION",
         "budget_hours": "DOUBLE PRECISION",
+        "original_labor_budget_json": "TEXT",
         "estimated_hours": "DOUBLE PRECISION",
         "is_billable": "BOOLEAN DEFAULT TRUE",
         "project_notes": "TEXT",
@@ -4884,7 +4885,28 @@ def convert_intake(intake_id: int, payload: IntakeConvert, request: Request, db:
     if item.status != "Pending":
         raise HTTPException(409, "This intake email has already been handled")
 
-    project = Project(**payload.project.model_dump())
+    values=payload.project.model_dump()
+    details=item.sales_details if item.source_type=="Sales Portal" else None
+    snapshot=None
+    if details and details.get("labor_budget") is not None:
+        from sales_intake_contract import IntakeLaborBudget
+        try:
+            budget=IntakeLaborBudget.model_validate(details["labor_budget"])
+        except Exception:
+            raise HTTPException(422,"Stored intake labor budget is invalid; review the intake before creating.")
+        if not item.customer_id or values.get("customer_id")!=item.customer_id:
+            raise HTTPException(422,"Project customer must match the verified labor budget customer.")
+        original=budget.original or budget.planned
+        values["budget_hours"]=original.total_hours()
+        if values.get("estimated_hours") is None:
+            values["estimated_hours"]=round(budget.planned.total_hours(),2)
+        if values["estimated_hours"]<0 or not __import__("math").isfinite(values["estimated_hours"]):
+            raise HTTPException(422,"Project hours must be finite and nonnegative.")
+        snapshot={**budget.model_dump(mode="json"),"original":original.model_dump(mode="json"),"customer_id":item.customer_id,
+                  "quote_reference":item.quote_id,"intake_id":item.id,"reviewed_total_hours":values["estimated_hours"]}
+    project = Project(**values)
+    if snapshot is not None:
+        project.original_labor_budget_json=json.dumps(snapshot)
     db.add(project)
     db.flush()
     for name, phase_name in project_template_milestones(project.project_type, db):
@@ -5411,7 +5433,12 @@ def update_project(project_id: int, payload: ProjectUpdate, request: Request, db
     project = db.get(Project, project_id)
     if not project:
         raise HTTPException(404, "Project not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    updates=payload.model_dump(exclude_unset=True)
+    if project.original_labor_budget_json is not None:
+        for key in ("customer_id","budget_hours"):
+            if key in updates and updates[key]!=getattr(project,key):
+                raise HTTPException(422,"The original intake labor budget and customer are locked.")
+    for key, value in updates.items():
         old_value = getattr(project, key)
         if old_value != value:
             setattr(project, key, value)
