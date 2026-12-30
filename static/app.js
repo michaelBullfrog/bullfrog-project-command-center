@@ -33,7 +33,27 @@ function toast(message){const el=$("#toast");el.textContent=message;el.classList
 function active(){return state.projects.filter(p=>p.stage!=="Complete")}
 function isOverdue(p){return p.next_action_due&&daysUntil(p.next_action_due)<0&&p.stage!=="Complete"}
 function needsAttention(p){return p.stage!=="Complete"&&(p.risk!=="Green"||isOverdue(p))}
-function row(p,compact=false){return '<tr data-id="'+p.id+'"><td><div class="item-title">'+safe(p.customer)+'</div><div class="item-sub">'+safe(p.project_name)+'</div></td>'+(compact?'<td>'+safe(p.project_type)+'</td>':'')+'<td>'+safe(p.engineer||"Unassigned")+'</td><td><span class="badge stage">'+safe(p.stage)+'</span></td><td>'+badge(p.risk)+'</td><td>'+fmtDate(p.target_date)+'</td><td><div>'+safe(p.next_action||"No next action")+'</div><div class="item-sub">'+safe(p.next_action_owner||"Unassigned")+'</div></td></tr>'}
+// The creation event is authoritative; assignments and later editors are not creators.
+const ACTIVE_STAGES="__active__", UNKNOWN_CREATOR="__unknown__";
+function projectCreator(p){
+ const event=(p.activities||[]).filter(a=>a.action==="project_created").reduce((first,a)=>!first||a.id<first.id?a:first,null);
+ if(!event)return {key:UNKNOWN_CREATOR,label:"Unknown creator"};
+ const email=String(event.actor_email||"").trim().toLowerCase(),name=String(event.actor_name||"").trim();
+ const knownName=name&&name.toLowerCase()!=="unknown user"?name:"";
+ return email?{key:"email:"+email,label:knownName||email,email}:knownName?{key:"name:"+knownName.toLowerCase(),label:knownName}: {key:UNKNOWN_CREATOR,label:"Unknown creator"};
+}
+function creatorOptions(projects){
+ const distinct=new Map();
+ for(const p of projects){const c=projectCreator(p);if(!distinct.has(c.key))distinct.set(c.key,c)}
+ const counts=new Map();for(const c of distinct.values())counts.set(c.label.toLowerCase(),(counts.get(c.label.toLowerCase())||0)+1);
+ return [...distinct.values()].sort((a,b)=>(a.key===UNKNOWN_CREATOR)-(b.key===UNKNOWN_CREATOR)||a.label.localeCompare(b.label)||a.key.localeCompare(b.key)).map(c=>({...c,optionLabel:counts.get(c.label.toLowerCase())>1&&c.email?c.label+" ("+c.email+")":c.label}));
+}
+function fillCreatorOptions(){
+ const el=$("#filter-created-by"),current=el.value,options=creatorOptions(state.projects);
+ el.innerHTML='<option value="">All creators</option>'+options.map(c=>'<option value="'+safe(c.key)+'">'+safe(c.optionLabel)+'</option>').join("");
+ el.value=options.some(c=>c.key===current)?current:"";
+}
+function row(p,compact=false){return '<tr data-id="'+p.id+'"><td><div class="item-title">'+safe(p.customer)+'</div><div class="item-sub">'+safe(p.project_name)+'</div></td>'+(compact?'<td>'+safe(p.project_type)+'</td>':'<td title="'+safe(projectCreator(p).email||projectCreator(p).label)+'">'+safe(projectCreator(p).label)+'</td>')+'<td>'+safe(p.engineer||"Unassigned")+'</td><td><span class="badge stage">'+safe(p.stage)+'</span></td><td>'+badge(p.risk)+'</td><td>'+fmtDate(p.target_date)+'</td><td><div>'+safe(p.next_action||"No next action")+'</div><div class="item-sub">'+safe(p.next_action_owner||"Unassigned")+'</div></td></tr>'}
 async function load(){
  const [options,projects,templates,revioOptions,automations]=await Promise.all([
   api("/api/options"),
@@ -48,7 +68,10 @@ async function load(){
  fillOptions();renderAll()
 }
 function fillOptions(){
- const maps=[["filter-stage","All stages",state.options.stages],["filter-risk","All risks",state.options.risks],["filter-type","All types",state.options.project_types]];
+ const stage=$("#filter-stage"),currentStage=stage.value,stages=state.options.stages||[];
+ stage.innerHTML='<option value="'+ACTIVE_STAGES+'">Active projects (hide complete)</option><option value="">All stages</option>'+stages.map(v=>'<option>'+safe(v)+'</option>').join("");
+ stage.value=currentStage===""||currentStage===ACTIVE_STAGES||stages.includes(currentStage)?currentStage:ACTIVE_STAGES;
+ const maps=[["filter-risk","All risks",state.options.risks],["filter-type","All types",state.options.project_types]];
  maps.forEach(([id,label,vals])=>{const el=$("#"+id),current=el.value;el.innerHTML='<option value="">'+label+'</option>'+vals.map(v=>'<option>'+safe(v)+'</option>').join("");if(vals.includes(current))el.value=current});
  const form=$("#project-form");
  [
@@ -89,10 +112,10 @@ function renderDashboard(){
  $("#dashboard-projects").innerHTML=list.slice(0,10).map(p=>row(p,true)).join("");
 }
 function filtered(){
- const q=$("#search").value.toLowerCase(),stage=$("#filter-stage").value,risk=$("#filter-risk").value,type=$("#filter-type").value;
- return state.projects.filter(p=>(!q||(p.customer+" "+p.project_name).toLowerCase().includes(q))&&(!stage||p.stage===stage)&&(!risk||p.risk===risk)&&(!type||p.project_type===type));
+ const q=$("#search").value.toLowerCase(),stage=$("#filter-stage").value,risk=$("#filter-risk").value,type=$("#filter-type").value,creator=$("#filter-created-by").value;
+ return state.projects.filter(p=>(!q||(p.customer+" "+p.project_name).toLowerCase().includes(q))&&(stage===ACTIVE_STAGES?p.stage!=="Complete":!stage||p.stage===stage)&&(!risk||p.risk===risk)&&(!type||p.project_type===type)&&(!creator||projectCreator(p).key===creator));
 }
-function renderProjects(){const list=filtered();$("#project-count").textContent=list.length+" projects";$("#projects-table").innerHTML=list.length?list.map(p=>row(p)).join(""):'<tr><td colspan="6" class="empty">No matching projects.</td></tr>'}
+function renderProjects(){fillCreatorOptions();const list=filtered();$("#project-count").textContent=list.length+" projects";$("#projects-table").innerHTML=list.length?list.map(p=>row(p)).join(""):'<tr><td colspan="7" class="empty">No matching projects.</td></tr>'}
 function renderIntake(){
  const list=state.intake;
  $("#intake-count").textContent=list.length+" pending";
@@ -436,7 +459,7 @@ if(testNotifications)testNotifications.onclick=async()=>{
  }
 };
 ["header-new","sidebar-new"].forEach(id=>$("#"+id).onclick=()=>openForm());$$("[data-close]").forEach(x=>x.onclick=()=>close(x.dataset.close));
-["search","filter-stage","filter-risk","filter-type"].forEach(id=>$("#"+id).addEventListener(id==="search"?"input":"change",()=>{renderProjects();bindRows()}));
+["search","filter-stage","filter-risk","filter-type","filter-created-by"].forEach(id=>$("#"+id).addEventListener(id==="search"?"input":"change",()=>{renderProjects();bindRows()}));
 $$(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)close(m.id)}));
 $("#today").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
 projectPlanner=window.BullfrogPlanner?.create($("#project-planner"),{
