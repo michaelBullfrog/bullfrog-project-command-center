@@ -176,6 +176,7 @@ class ProjectUpdate(BaseModel):
     scope: str | None = None
 
 class ProjectOut(ProjectBase):
+    original_labor_budget: dict | None = None
     id: int
     created_at: datetime
     updated_at: datetime
