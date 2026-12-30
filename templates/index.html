@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Bullfrog Project Command Center</title>
-  <link rel="stylesheet" href="/static/styles.css?v=1.14.6">
+  <link rel="stylesheet" href="/static/styles.css?v=1.14.7">
   <link rel="stylesheet" href="/static/project-planner.css?v=3">
 </head>
 <body>
@@ -43,11 +43,12 @@
         <div class="panel-head"><div><p class="eyebrow">ALL WORK</p><h2>Projects</h2></div><span id="project-count" class="count-pill"></span></div>
         <div class="filters">
           <input id="search" type="search" placeholder="Search customer or project…">
-          <select id="filter-stage"><option value="">All stages</option></select>
+          <select id="filter-stage" aria-label="Project stage"><option value="__active__" selected>Active projects (hide complete)</option><option value="">All stages</option></select>
           <select id="filter-risk"><option value="">All risks</option></select>
           <select id="filter-type"><option value="">All types</option></select>
+          <select id="filter-created-by" aria-label="Created by"><option value="">All creators</option></select>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Customer / Project</th><th>Engineer</th><th>Stage</th><th>Risk</th><th>Target</th><th>Next Action</th></tr></thead><tbody id="projects-table"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Customer / Project</th><th>Created by</th><th>Engineer</th><th>Stage</th><th>Risk</th><th>Target</th><th>Next Action</th></tr></thead><tbody id="projects-table"></tbody></table></div>
       </article>
     </section>
 
@@ -192,6 +193,6 @@
   <script src="/static/project-planner.js?v=2"></script>
   <script src="/static/labor-completion.js?v=5"></script>
   <script src="/static/did-milestone.js?v=3"></script>
-  <script src="/static/app.js?v=1.20.6"></script>
+  <script src="/static/app.js?v=1.20.7"></script>
 </body>
 </html>
