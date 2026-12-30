@@ -497,8 +497,8 @@ if(testNotifications)testNotifications.onclick=async()=>{
 };
 ["header-new","sidebar-new"].forEach(id=>$("#"+id).onclick=()=>openForm());$$("[data-close]").forEach(x=>x.onclick=()=>close(x.dataset.close));
 ["search","filter-stage","filter-risk","filter-type","filter-created-time","created-from","created-to"].forEach(id=>$("#"+id).addEventListener(id==="search"?"input":"change",()=>{renderProjects();bindRows()}));
-$("#created-sort").addEventListener("click",()=>{creationSort=creationSort==="ascending"?"descending":"ascending";renderProjects();bindRows()});
-$(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)close(m.id)}));
+$("#created-sort")?.addEventListener("click",()=>{creationSort=creationSort==="ascending"?"descending":"ascending";renderProjects();bindRows()});
+$$(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)close(m.id)}));
 $("#today").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
 projectPlanner=window.BullfrogPlanner?.create($("#project-planner"),{
  projects:()=>state.projects,stages:()=>state.options.stages||[],open:id=>openDetail(id),refresh,
