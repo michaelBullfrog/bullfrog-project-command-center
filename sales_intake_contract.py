@@ -13,6 +13,23 @@ class TechnicalContact(BaseModel):
     phone: str = Field(default='', max_length=80)
 
 
+class LaborMinutes(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    engineering_minutes: int = Field(strict=True, ge=0, le=6000000)
+    csm_minutes: int = Field(strict=True, ge=0, le=6000000)
+    pm_minutes: int = Field(strict=True, ge=0, le=6000000)
+
+    def total_hours(self):
+        return (self.engineering_minutes+self.csm_minutes+self.pm_minutes)/60
+
+class IntakeLaborBudget(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    planned: LaborMinutes
+    original: LaborMinutes | None = None
+    source: Literal['manual','quote'] = 'manual'
+    standards_version: str | None = Field(default=None,max_length=80)
+    quote_review: list[str] = Field(default_factory=list,max_length=300)
+
 class SalesDetails(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     customer_id: str = Field(pattern=r'^[0-9]{1,50}$')
@@ -32,6 +49,7 @@ class SalesDetails(BaseModel):
     requested_go_live: date | None = None
     go_live_unknown: bool = Field(default=False, strict=True)
     quote_reference: str = Field(default='', max_length=50)
+    labor_budget: IntakeLaborBudget | None = None
     supporting_links: list[str] = Field(default_factory=list, max_length=5)
 
     @field_validator('supporting_links')
