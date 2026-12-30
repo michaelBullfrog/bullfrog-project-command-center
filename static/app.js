@@ -1,5 +1,6 @@
 const state={projects:[],intake:[],templates:[],automations:null,automationError:null,intakeError:null,options:{},revioProjectOptions:{statuses:[],priorities:[],member_roles:[]},revioProjectOptionsError:null,view:"dashboard",detailId:null};
 let projectPlanner=null;
+let creationSort="none";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmtDate=v=>v?new Date(v+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"Not set";
 const fmtTimestamp=v=>v?new Date(v+(String(v).endsWith("Z")?"":"Z")).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Not yet";
@@ -70,6 +71,21 @@ function matchesCreation(p,bounds){
  const day=creationDay(stamp);
  return (!from||day>=from)&&(!to||day<=to);
 }
+function sortByCreation(projects,direction){
+ if(direction==="none")return projects;
+ return projects.map(p=>({p,date:projectCreationDate(p)})).sort((a,b)=>{
+  if(!a.date||!b.date)return a.date?-1:b.date?1:0;
+  return direction==="ascending"?a.date-b.date:b.date-a.date;
+ }).map(item=>item.p);
+}
+function updateCreationSortHeader(){
+ const header=$("#created-sort-header"),button=$("#created-sort"),icon=$("#created-sort-icon");
+ header.setAttribute("aria-sort",creationSort);
+ icon.textContent=creationSort==="ascending"?"↑":creationSort==="descending"?"↓":"↕";
+ const next=creationSort==="ascending"?"newest first":"oldest first";
+ button.title="Sort by created time: "+next;
+ button.setAttribute("aria-label","Created time (ET). Sort "+next);
+}
 function creationCell(p){
  const d=projectCreationDate(p);
  return d?'<td><div>'+safe(creationDateFormatter.format(d))+'</div><div class="item-sub">'+safe(creationTimeFormatter.format(d))+'</div></td>':'<td class="item-sub">Not recorded</td>';
@@ -136,7 +152,7 @@ function filtered(){
  const q=$("#search").value.toLowerCase(),stage=$("#filter-stage").value,risk=$("#filter-risk").value,type=$("#filter-type").value,bounds=creationBounds($("#filter-created-time").value,$("#created-from").value,$("#created-to").value);
  return state.projects.filter(p=>(!q||(p.customer+" "+p.project_name).toLowerCase().includes(q))&&(stage===ACTIVE_STAGES?p.stage!=="Complete":!stage||p.stage===stage)&&(!risk||p.risk===risk)&&(!type||p.project_type===type)&&matchesCreation(p,bounds));
 }
-function renderProjects(){const custom=$("#filter-created-time").value==="custom";$("#created-range").hidden=!custom;$("#created-range-error").hidden=!custom||!$("#created-from").value||!$("#created-to").value||$("#created-from").value<=$("#created-to").value;const list=filtered();$("#project-count").textContent=list.length+" projects";$("#projects-table").innerHTML=list.length?list.map(p=>row(p)).join(""):'<tr><td colspan="7" class="empty">No matching projects.</td></tr>'}
+function renderProjects(){const custom=$("#filter-created-time").value==="custom";$("#created-range").hidden=!custom;$("#created-range-error").hidden=!custom||!$("#created-from").value||!$("#created-to").value||$("#created-from").value<=$("#created-to").value;const list=sortByCreation(filtered(),creationSort);updateCreationSortHeader();$("#project-count").textContent=list.length+" projects";$("#projects-table").innerHTML=list.length?list.map(p=>row(p)).join(""):'<tr><td colspan="7" class="empty">No matching projects.</td></tr>'}
 function renderIntake(){
  const list=state.intake;
  $("#intake-count").textContent=list.length+" pending";
@@ -481,7 +497,8 @@ if(testNotifications)testNotifications.onclick=async()=>{
 };
 ["header-new","sidebar-new"].forEach(id=>$("#"+id).onclick=()=>openForm());$$("[data-close]").forEach(x=>x.onclick=()=>close(x.dataset.close));
 ["search","filter-stage","filter-risk","filter-type","filter-created-time","created-from","created-to"].forEach(id=>$("#"+id).addEventListener(id==="search"?"input":"change",()=>{renderProjects();bindRows()}));
-$$(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)close(m.id)}));
+$("#created-sort").addEventListener("click",()=>{creationSort=creationSort==="ascending"?"descending":"ascending";renderProjects();bindRows()});
+$(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)close(m.id)}));
 $("#today").textContent=new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
 projectPlanner=window.BullfrogPlanner?.create($("#project-planner"),{
  projects:()=>state.projects,stages:()=>state.options.stages||[],open:id=>openDetail(id),refresh,
