@@ -125,7 +125,7 @@
       <p class="eyebrow">PROJECT INTAKE</p><h2 id="form-title">New Project</h2>
       <form id="project-form">
         <input type="hidden" id="project-id">
-        <input type="hidden" id="intake-id">
+        <input type="hidden" id="intake-id"><p id="intake-labor-budget" class="lookup-status" hidden></p>
         <div class="form-grid">
           <label>Rev PSA Customer ID
             <div class="customer-lookup-row"><input name="customer_id" inputmode="numeric" pattern="[0-9]*" placeholder="Enter customer number"><button type="button" class="secondary" id="lookup-customer">Search Rev PSA</button></div>
@@ -148,7 +148,7 @@
           <label>Priority<select name="priority"></select></label>
           <label>Stage<select name="stage"></select></label>
           <label>Risk<select name="risk"></select></label>
-          <label>Project Hours <span class="label-help">Rev PSA time budget</span><input name="estimated_hours" type="number" min="0" step="0.25" placeholder="Example: 12"></label>
+          <label>Project Hours <span class="label-help">Revised / Rev PSA time budget</span><input name="estimated_hours" type="number" min="0" step="0.01" placeholder="Example: 12"></label>
           <label class="check form-check"><input name="is_billable" type="checkbox" checked> Billable project</label>
           <label class="span-2">Scope / Rev PSA Project Description<textarea name="scope" rows="5" aria-describedby="project-scope-count"></textarea><small id="project-scope-count" role="status"></small></label>
           <label class="span-2">Voice DIDs
@@ -209,6 +209,6 @@
   <script src="/static/project-planner.js?v=2"></script>
   <script src="/static/labor-completion.js?v=5"></script>
   <script src="/static/did-milestone.js?v=3"></script>
-  <script src="/static/app.js?v=1.20.10"></script>
+  <script src="/static/app.js?v=1.20.11"></script>
 </body>
 </html>

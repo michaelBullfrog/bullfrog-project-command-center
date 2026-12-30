@@ -33,6 +33,7 @@ class Project(Base):
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     project_budget: Mapped[float | None] = mapped_column(Float, nullable=True)
     budget_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    original_labor_budget_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     estimated_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     is_billable: Mapped[bool] = mapped_column(Boolean, default=True)
     project_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -44,6 +45,14 @@ class Project(Base):
     scope: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    @property
+    def original_labor_budget(self):
+        import json
+        try:
+            value=json.loads(self.original_labor_budget_json) if self.original_labor_budget_json else None
+            return value if isinstance(value,dict) else None
+        except (ValueError,TypeError):return None
 
     milestones: Mapped[list["Milestone"]] = relationship(
         back_populates="project", cascade="all, delete-orphan", order_by="Milestone.id"

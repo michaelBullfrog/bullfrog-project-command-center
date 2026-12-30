@@ -100,6 +100,7 @@ def export_labor(db,project):
     covered={r.milestone_id for r in rows}
     return {'project_id':project.id,'customer_id':project.customer_id,'customer_name':project.customer,'project_name':project.project_name,'quote_reference':project.quote_id,'stage':project.stage,'start_date':project.start_date.isoformat() if project.start_date else None,
         **project_date_evidence(db,project),'budget_hours':str(project.budget_hours) if project.budget_hours is not None else None,
+        'original_labor_budget':project.original_labor_budget,'revised_budget_hours':str(project.estimated_hours) if project.estimated_hours is not None else None,
         'completed_without_time':[{'id':m.id,'name':m.name} for m in project.milestones if m.status=='Complete' and str(m.id) not in covered],
         'milestone_count':len(project.milestones),'labor':[{'source_entry_id':str(r.id),'employee':r.employee,'role':r.role,'date':r.work_date.isoformat(),'hours':str(r.hours),'note':r.note,'milestone_id':r.milestone_id,'recorded_by':r.recorded_by,'recorded_at':r.recorded_at.isoformat()} for r in rows],
         'notice':'Actual effort captured at milestone completion. Historical or externally completed milestones may lack time. Reopened milestone effort remains incurred; later completions must record additional effort only. No compensation data is included.'}
