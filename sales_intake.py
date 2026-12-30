@@ -29,6 +29,8 @@ def receipt(item):
 
 def content_hash(payload, uploads=()):
     content = {'submitter_email': payload.submitter.email.lower(), 'details': payload.details.model_dump(mode='json')}
+    if payload.details.labor_budget is None:
+        content['details'].pop('labor_budget',None)
     if not payload.details.third_party_vendors:
         content['details'].pop('third_party_vendors')
     if payload.details.same_as_billing is None:
@@ -111,6 +113,13 @@ def install_routes(app, require_token, lookup_customer, get_options, get_db):
             'Requested go-live: ' + (details.requested_go_live.isoformat() if details.requested_go_live else 'Unknown'),
             *details.contact_lines(),
         ]
+        if details.labor_budget is not None:
+            budget=details.labor_budget
+            def time(value):
+                return f"Engineering {value.engineering_minutes/60:.2f} h / CSM {value.csm_minutes/60:.2f} h / PM {value.pm_minutes/60:.2f} h"
+            lines.extend(['Labor budget ('+budget.source+'): '+time(budget.planned),'Original budget: '+time(budget.original or budget.planned)])
+            if budget.standards_version:lines.append('Labor standards revision: '+budget.standards_version)
+            if budget.quote_review:lines.append('Quote scope review: '+'; '.join(budget.quote_review))
         if details.third_party_vendors:
             lines.append('Third-party vendors: ' + details.third_party_vendors)
         lines.extend(['', 'Scope and customer expectations:', details.scope])
